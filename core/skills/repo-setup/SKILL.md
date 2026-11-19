@@ -1,6 +1,6 @@
 ---
 name: repo-setup
-description: Step-by-step setup of a GitHub repo on this machine. Checks for an SSH key (creates one if missing), shows the PUBLIC key to add to GitHub, tests the connection, asks where to clone, clones, detects the stack and installs dependencies, prepares env files, and offers to add the Jira AI workflow skills. Use for "/repo-setup <repo>", "clone the repo", "set up the project", "create ssh key for github".
+description: Step-by-step setup of a GitHub repo on this machine. Checks for an SSH key (creates one if missing), shows the PUBLIC key to add to GitHub, tests the connection, asks where to clone, clones, detects the stack and installs dependencies, prepares env files, and offers to add the agent workflow skills (agent-architect). Use for "/repo-setup <repo>", "clone the repo", "set up the project", "create ssh key for github".
 ---
 
 # Repo Setup (step by step)
@@ -68,17 +68,12 @@ If the install fails, show the last 15 lines of the error with the likely cause,
 2. Read `README` and the `package.json` scripts, then show a table of the useful commands (dev, build, test, lint, db migrate/seed).
 3. Ask whether to run the dev server or the tests now.
 
-## Step 6b · AcademyOS database (local PostgreSQL, no Docker)
-For the AcademyOS monorepo, as a Postgres superuser (on Ubuntu your OS user often is one: `psql -d postgres -c 'select 1'`). Check first that `academyos`/`academyos_app` don't exist; never drop anything.
-```
-psql -d postgres -c "CREATE ROLE academyos LOGIN PASSWORD 'academyos'" -c "CREATE DATABASE academyos OWNER academyos"
-psql -d academyos -f apps/api/db/app-role.sql
-psql -d academyos -c "GRANT academyos_app TO academyos"   # needed when the owner isn't a superuser (pgboss schema)
-```
-Then in `apps/api`: generate `BETTER_AUTH_SECRET` (`openssl rand -base64 32`) into `.env`, `pnpm db:migrate`, `pnpm db:seed`. Start everything with `pnpm dev` at the root and open http://lotus.localhost:3000 (staff@lotus.local / AcademyOS-demo-2026) or http://admin.localhost:3000 (admin@academyos.local). Use the `*.localhost` addresses, not 127.0.0.1: the academy comes from the address.
+## Step 6b · Local database (if the app needs one)
+Follow the repo's own setup notes (README, `docs/`, `AGENTS.md` → Project facts) for the database. Typical order: create the role and database (check they don't exist first; **never drop anything**), apply any role/grant SQL the repo ships, generate secrets into `.env` (`openssl rand -base64 32`), then migrate and seed. Report the local URL and test login from the seed output or Project facts.
 
 ## Step 7 · AI workflow
-The AcademyOS repo already contains the AI skills (`.claude/skills`, `.claude/agents`). Tell the user the next steps: `/jira-setup` once (their own Jira token, stored outside the repo) and `! gh auth login`. For any other repo, ask before copying skills in, and don't commit without asking.
+- The repo already has `.agents/skills` or `.claude/skills` → tell the user the next steps: `/jira-setup` once (their own token, stored outside the repo) and `! gh auth login`.
+- It doesn't → offer `agent-architect` to install the kit. Ask first, and don't commit without asking.
 
 ## Finish
 Show a summary table: SSH ✔, clone path, branch, install ✔/✖, env values to fill, how to start the app.

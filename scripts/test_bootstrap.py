@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Self-check for bootstrap.py: python3 scripts/test_bootstrap.py"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+BOOTSTRAP = Path(__file__).resolve().parent / "bootstrap.py"
+
+
+def run(target: Path, home: Path, *flags: str) -> str:
+    env = {**os.environ, "HOME": str(home)}
+    return subprocess.run([sys.executable, str(BOOTSTRAP), str(target), *flags],
+                          env=env, capture_output=True, text=True, check=True).stdout
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    home, origin, proj = tmp / "home", tmp / "origin", tmp / "proj"
+    home.mkdir()
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "develop")
+    git(origin, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+    subprocess.run(["git", "clone", "-q", str(origin), str(proj)], check=True)
+    (proj / "package.json").write_text(json.dumps({"scripts": {"lint": "x", "test": "x"}, "dependencies": {"next": "1"}}))
+    (proj / "pnpm-lock.yaml").write_text("")
+
+    run(proj, home)
+    agents_md = (proj / "AGENTS.md").read_text()
+    assert "`develop`" in agents_md, "base branch from origin/HEAD"
+    assert "pnpm lint && pnpm test" in agents_md, "check commands from package.json"
+    assert "{{" not in agents_md, "placeholders filled"
+    link = proj / ".claude" / "skills" / "review"
+    assert link.is_symlink() and (link / "SKILL.md").exists(), ".claude/skills symlinks resolve"
+    assert not list(proj.rglob("__pycache__")), "no pycache copied"
+    assert (home / ".config" / "herdr-core" / "templates" / "pm.md").exists(), "herdr templates"
+
+    skill = proj / ".agents" / "skills" / "review" / "SKILL.md"
+    skill.write_text("local edit")
+    (proj / "AGENTS.md").write_text("project-owned")
+    run(proj, home)
+    assert skill.read_text() == "local edit", "plain re-run keeps existing skills"
+    run(proj, home, "--update")
+    assert skill.read_text() != "local edit", "--update refreshes kit skills"
+    assert (proj / "AGENTS.md").read_text() == "project-owned", "--update never touches project files"
+
+    (proj / ".agents" / "skills" / "daily-standup").mkdir()
+    assert "retired: 'daily-standup'" in run(proj, home, "--update"), "retired skills flagged"
+
+print("bootstrap self-check: OK")

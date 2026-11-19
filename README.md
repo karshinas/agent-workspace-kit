@@ -1,119 +1,85 @@
 # Agent Workspace Kit (`agent-workspace-kit`)
 
-**Enterprise-Grade Multi-Agent AI Engineering Framework**  
-*Universal 4-tier skill system, Herdr terminal orchestration, and 3-engine automatic quota failover (Claude Code ↔ Google Antigravity ↔ OpenAI Codex).*
+**Reusable multi-agent AI engineering framework.**
+*A 4-tier skill system, Herdr terminal orchestration, and 3-engine quota failover (Claude Code ↔ Google Antigravity ↔ OpenAI Codex).*
 
 ---
 
 ## Overview
 
-`agent-workspace-kit` packages the complete end-to-end AI engineering methodology into a standalone, reusable repository. When installed into any software project, it gives coding agents senior-level discipline, hierarchical multi-agent coordination, and automated engine failover.
+Install it into any repository to give coding agents senior-level discipline, a PM → Tech Lead → worker hierarchy, and engine failover that never loses state.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│ TIER 0: Pre-Code & Product Strategy (Root Workspace)                   │
-│ Transform raw PRDs, briefs, and Figma frames into verified specs       │
+│ TIER 0: Product & pre-code                                             │
 │ intake-analyzer · gap-analyzer · architecture-advisor · user-stories   │
 ├────────────────────────────────────────────────────────────────────────┤
-│ TIER 1: Herdr Multi-Agent Orchestration (Root Workspace)               │
-│ Autonomous multi-terminal development with strict role boundaries      │
-│ pm · tech-lead · developer · reviewer · qa · git-sync                  │
+│ TIER 1: Orchestration & lifecycle (Herdr)                              │
+│ pm · design-driven-development · jira-work · review · herdr-protocol   │
 ├────────────────────────────────────────────────────────────────────────┤
-│ TIER 2: Specialized Stack Implementation (Frontend & Backend)          │
-│ Framework rules, Drizzle/Prisma schemas, Next.js/React 19 patterns     │
+│ TIER 2: Project stack skills (written per project by agent-architect)  │
+│ <stack>-rules · <stack>-new-module                                     │
 ├────────────────────────────────────────────────────────────────────────┤
-│ TIER 3: Universal Engineering Craftsmanship (25+ SWE Skills)           │
-│ Strict TDD, Beyoncé Rule, Chesterton's Fence, 5-axis quality audits    │
+│ TIER 3: Engineering craftsmanship                                      │
+│ TDD · simplification · review · security · performance · debugging    │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
----
+## Design principles
 
-## Core Capabilities
+- **One source per fact.** Project values (base branch, check commands, apps, design reference, local URLs, Jira key) live only in the target's `AGENTS.md` → **Project facts**. Skills never hardcode them.
+- **One protocol.** Dispatch, briefs, handoffs, failover, resume and `PROGRESS.md` are defined once in `herdr-protocol`; workflow skills reference it.
+- **The disk is the memory.** Every task lives in `docs/task-plans/<task>/` (`PROGRESS.md` is the live board), so any engine can resume any task.
 
-### 1. Hierarchical Multi-Agent Orchestration (Herdr)
-Instead of chaotic, unmonitored in-process sub-threads, workers operate as independent, monitorable terminal cards via **Herdr (`hc`)**:
-* **`@pm` (Project Manager)**: Acts as the user's strategic advisor. Follows the **"Propose, Align, Execute"** protocol, auto-selects skills, clarifies scope via `interview-me`, and oversees progress.
-* **`@tech-lead` (Technical Lead)**: Plans architecture, breaks down epics into thin vertical slices (<100 lines), and dispatches background workers.
-* **`@developer` (Developer)**: Implements single ticket briefs with immediate typecheck and unit test verification.
-* **`@reviewer` (Reviewer & Simplifier)**: Enforces 5-axis audits (correctness, rulebook, performance, maintainability, tests) and eliminates over-engineering.
-* **`@qa` (QA Verifier)**: Verifies user-visible behavior against Figma/prototypes with screenshot evidence.
-* **`@git-sync` (Git Specialist)**: Enforces safe trunk-based rebase workflows with zero merge conflicts.
+## Roles (Herdr templates)
 
-### 2. 3-Engine Automated Quota Failover (`roles.json`)
-If Anthropic Claude Code hits rate limits or token exhaustion, Herdr seamlessly fails over to Google Antigravity (AGY) or OpenAI Codex without dropping state or losing context:
-```
-Claude Code (Opus/Sonnet) ──[quota limit]──▶ Google Antigravity (Gemini) ──[quota limit]──▶ OpenAI Codex
-```
-All progress, plans, and briefs are stored on disk (`docs/task-plans/` and `log/development/PROGRESS.md`), allowing any engine to resume instantly.
+| Role | Job |
+|---|---|
+| `pm` | The user's advisor: Propose → Align → Execute. Never writes code |
+| `tech-lead` | Plans tickets, owns `PROGRESS.md`, dispatches and verifies workers, handles failover |
+| `developer` | One ticket brief, thin slices, checks after each slice |
+| `reviewer` | Five-axis review + behaviour-preserving simplification |
+| `qa` | Acceptance criteria + UI vs. design with screenshot evidence |
+| `git-sync` | Safe branch create/sync; stops on migration/schema conflicts |
+| `ticket-analyst` | Reads ticket, docs, code and designs → brief + open questions |
 
----
+Engine chains per role (e.g. `claude → agy → codex`) live in `core/config/roles.json`.
 
-## Quick Start: Bootstrapping a New Project
-
-You can bootstrap any new or existing repository in two ways:
-
-### Method A: One-Command CLI Bootstrapper
-Run the python bootstrapper and pass the path to your target project:
+## Quick start
 
 ```bash
-python3 /home/adroitminds/agent-workspace-kit/scripts/bootstrap.py /path/to/my-new-project
+git clone <this-repo> ~/agent-workspace-kit
+export AGENT_WORKSPACE_KIT=~/agent-workspace-kit
+
+python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/project            # install
+python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/project --update   # pull kit improvements later
 ```
 
-The bootstrapper will:
-1. Detect your project's languages, frameworks, databases, and test tools.
-2. Install `.agents/skills/` and `.claude/skills/` (Tiers 0, 1, and 3).
-3. Configure `.agents/roles.json` with the 3-engine failover matrix.
-4. Register the complete Herdr agent template suite in `~/.config/herdr-core/templates/`.
-5. Generate the tailored governance instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`).
-6. Create `docs/SKILL_INVENTORY.md` customized to your project.
+The bootstrapper:
+1. Detects the stack and package manager.
+2. Registers the Herdr templates in `~/.config/herdr-core/templates/`.
+3. Copies the kit skills to `.agents/skills/`, with `.claude/skills/` as symlinks (one copy, no drift).
+4. Installs `.agents/roles.json`.
+5. Creates `AGENTS.md` (with Project facts pre-filled where detectable), `CLAUDE.md` and `GEMINI.md`. Both of the last two import `AGENTS.md`.
+6. Creates `docs/SKILL_INVENTORY.md`.
 
----
+Files the project owns are never overwritten. `--update` refreshes only kit skills and templates, and names retired skills you can delete.
 
-### Method B: Via Agent Architect Skill (`@agent-architect`)
-Inside any AI coding session (Claude Code, Antigravity, or Herdr terminal):
+Then, in any session: `@agent-architect: finish setting up this repo`. It fills in the remaining Project facts and writes the Tier 2 stack skills. Start work with `hc run --name pm pm "<task>"` or `/pm "<task>"`.
 
-```text
-@agent-architect: scaffold the new project at /path/to/my-new-project
-```
-
-The agent will inspect the target project, run the bootstrapper, synthesize framework-specific Tier 2 implementation skills (`<stack>-rules`, `<stack>-new-module`), and verify the environment.
-
----
-
-## Repository Structure
+## Repository structure
 
 ```
 agent-workspace-kit/
 ├── core/
-│   ├── skills/              # 49 core skills across Tiers 0, 1, and 3
-│   │   ├── pm/
-│   │   ├── intake-analyzer/
-│   │   ├── gap-analyzer/
-│   │   ├── architecture-advisor/
-│   │   ├── design-driven-development/
-│   │   ├── test-driven-development/
-│   │   └── ...
-│   ├── templates/           # Herdr agent templates (~/.config/herdr-core/templates)
-│   │   ├── pm.md
-│   │   ├── tech-lead.md
-│   │   ├── developer.md
-│   │   ├── reviewer.md
-│   │   ├── qa.md
-│   │   └── ...
-│   └── config/              # Template governance files and failover matrix
-│       ├── roles.json
-│       ├── AGENTS.md.template
-│       ├── CLAUDE.md.template
-│       ├── GEMINI.md.template
-│       └── SKILL_INVENTORY.md
-├── scripts/
-│   └── bootstrap.py         # Automated multi-project scaffolding script
-└── README.md
+│   ├── skills/       # 47 skills (Tiers 0, 1, 3); see core/config/SKILL_INVENTORY.md
+│   ├── templates/    # Herdr role templates
+│   └── config/       # roles.json, AGENTS/CLAUDE/GEMINI templates, SKILL_INVENTORY.md
+└── scripts/
+    ├── bootstrap.py       # install / --update into a project
+    └── test_bootstrap.py  # self-check: python3 scripts/test_bootstrap.py
 ```
-
----
 
 ## License
 
-MIT — Feel free to use, customize, and deploy across all your commercial and personal projects.
+MIT

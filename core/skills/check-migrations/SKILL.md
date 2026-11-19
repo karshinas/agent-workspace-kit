@@ -1,52 +1,35 @@
 ---
 name: check-migrations
-description: Validate migration numbering in the current branch against origin/development. Catches duplicate or out-of-order migration numbers before a PR.
+description: Validates migration numbering on the current branch against the base branch — duplicate numbers, gaps, and which branch-only migrations are safe to renumber. Works for any numbered-file migration tool (Drizzle, Prisma, Knex, Flyway, Alembic revisions, etc.). Use before committing a migration, before a PR, or when sync-branch reports a migration conflict.
 ---
 
-# Migration validation
+# Check migrations
 
-Drizzle migrations live in two packages:
-- `backend/packages/db-tenant/drizzle/` — tenant/property data
-- `backend/packages/db-company/drizzle/` — company data
+Migration folders and the base branch come from `AGENTS.md` → Project facts. Run this for each folder.
 
-## Check 1: no duplicate numbers vs origin/development
+## 1. Compare with the base branch
 
 ```bash
-cd backend
-# List migration filenames on origin/development
-git show origin/development:packages/db-tenant/drizzle/ 2>/dev/null | grep '\.sql$' | sort
-git show origin/development:packages/db-company/drizzle/ 2>/dev/null | grep '\.sql$' | sort
-
-# List local migration filenames
-ls packages/db-tenant/drizzle/*.sql | xargs -n1 basename | sort
-ls packages/db-company/drizzle/*.sql | xargs -n1 basename | sort
+git fetch origin <base>
+git ls-tree --name-only origin/<base> <migrations-dir>/ | xargs -n1 basename | sort > /tmp/base.txt
+ls <migrations-dir> | sort > /tmp/local.txt
+comm -13 /tmp/base.txt /tmp/local.txt   # migrations only on this branch
 ```
 
-A migration that exists on both the feature branch and `origin/development` with the same leading number is a conflict. Report it; do not auto-resolve.
+A branch-only migration whose numeric prefix also exists on the base branch is a **conflict**. Report it; don't auto-resolve.
 
-## Check 2: numbering is sequential
-
-Migration files use a 4-digit prefix (`0000_`, `0001_`, …). Verify no gaps or repeats in the local list.
+## 2. Sequence
 
 ```bash
-ls packages/db-tenant/drizzle/*.sql | xargs -n1 basename | grep -oP '^\d{4}' | sort -n
-ls packages/db-company/drizzle/*.sql | xargs -n1 basename | grep -oP '^\d{4}' | sort -n
+ls <migrations-dir> | grep -oE '^[0-9]+' | sort -n | uniq -c | awk '$1>1{print "duplicate:",$2}'
 ```
 
-A gap or duplicate in the output is an error.
+Then check for gaps in the sorted list. Timestamp-named migrations (e.g. Prisma, Rails) can't gap; only check for clashes there.
 
-## Check 3: branch-only migrations are safe to rename
+## 3. Renumbering
 
-If renumbering is needed, only rename migrations that:
-1. Exist solely on this feature branch (not on `origin/development`)
-2. Have not been applied to a shared or persistent database
+Rename only migrations that (1) exist only on this branch and (2) were never applied to a shared or persistent database. Unsure whether one was applied → **stop and ask**. Renumbering also means updating the tool's journal/snapshot files (e.g. Drizzle `meta/_journal.json`).
 
-If unsure whether a migration was applied, **stop and ask** before renaming.
+## Report (per folder)
 
-## Report
-
-State for each package:
-- Highest migration number on `origin/development`
-- New migrations on this branch (numbers and names)
-- Any conflicts or gaps
-- Safe to merge: yes / no (with reason)
+Highest number on the base branch · new migrations on this branch · conflicts / gaps · **safe to merge: yes / no (why)**.

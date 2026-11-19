@@ -4,8 +4,8 @@ import re,html,sys
 src,dst,stats=sys.argv[1],sys.argv[2],sys.argv[3]
 T=open('.claude/skills/intake-analyzer/references/html-template.html').read().splitlines()
 head='\n'.join(T[:109]).replace('{{','').replace('}}','')
-head=re.sub(r'<title>.*?</title>','<title>AcademyOS Architecture</title>',head)
 md=open(src).read()
+head=re.sub(r'<title>.*?</title>',lambda _: '<title>'+html.escape(re.search(r'^# (.+)$',md,re.M).group(1))+'</title>',head)
 def inl(s):
     s=html.escape(s,quote=False)
     s=re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',s); s=re.sub(r'`([^`]+)`',r'<code>\1</code>',s)

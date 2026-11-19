@@ -1,14 +1,14 @@
-# AOS-XX · <ticket title>
+# <KEY> · <ticket title>
 
 Status: In progress            <!-- In progress | Paused | Ready for review (local) | Dev completed | Done -->
 Kind: <bug | new feature | change | chore>
-Owner: <git user name>         Worker: dev-standard
-Branch: AOS-XX-<short-title>   Started: <YYYY-MM-DD>
+Owner: <git user name>         Model: <light | standard | heavy>
+Branch: <KEY>-<short-title>    Started: <YYYY-MM-DD>   Snapshot: <sha>
 
 ## Plan
-- [ ] 1. <step>
-- [ ] 2. <step>
-- [ ] 3. Playwright tests: one per Expected Behaviour line, titles start "AOS-XX", tagged @regression
+- [ ] 1. <app>: <step>
+- [ ] 2. <app>: <step>
+- [ ] 3. Tests: one per Expected Behaviour line, titles start "<KEY>", e2e tagged @regression
 
 ## Next
 <the exact next action, so anyone can continue>
@@ -19,5 +19,5 @@ Branch: AOS-XX-<short-title>   Started: <YYYY-MM-DD>
 ## Open questions
 - <none / question waiting for an answer>
 
-## Log
-- <YYYY-MM-DD> <who>: <what was done>
+## Run log
+- <YYYY-MM-DD> <who/engine>: <what was done> · checks: <…> · notes for next agent: <…>

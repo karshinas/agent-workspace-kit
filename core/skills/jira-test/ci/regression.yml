@@ -1,11 +1,11 @@
-# Template: jira-test adds this as a job in .github/workflows/ci.yml (or its own workflow).
-# Runs the Playwright regression suite against the API + web app on every PR and merge to main.
+# Template used by jira-test. Fill in every ADAPT line, then add as .github/workflows/regression.yml
+# (or merge the job into the existing CI). Runs the Playwright @regression suite on every PR and merge.
 name: Regression
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main] # ADAPT: base branch
 
 permissions:
   contents: read
@@ -19,44 +19,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
-      postgres:
+      postgres: # ADAPT: remove if the app needs no database
         image: postgres:17
         env:
-          POSTGRES_USER: academyos
-          POSTGRES_PASSWORD: academyos
-          POSTGRES_DB: academyos
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U academyos -d academyos"
+          --health-cmd "pg_isready -U app -d app"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       NODE_ENV: test
-      DATABASE_URL: postgres://academyos_app:academyos_app@localhost:5432/academyos
-      DATABASE_ADMIN_URL: postgres://academyos:academyos@localhost:5432/academyos
-      BETTER_AUTH_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
-      PASSWORD_BREACH_CHECK: "false"
-      API_URL: http://localhost:4000
+      DATABASE_URL: postgres://app:app@localhost:5432/app # ADAPT
+      # ADAPT: other env vars the app needs (use GitHub secrets for real secrets)
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4 # ADAPT: drop for npm/yarn
       - uses: actions/setup-node@v5
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Database
-        working-directory: apps/api
+          node-version-file: .nvmrc # ADAPT
+          cache: pnpm # ADAPT
+      - run: pnpm install --frozen-lockfile # ADAPT
+      - name: Database # ADAPT: migrate + seed commands
         run: |
-          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -f db/app-role.sql
           pnpm db:migrate
           pnpm db:seed
-      - run: pnpm --filter academyos-web exec playwright install --with-deps chromium
+      - run: pnpm --filter <web> exec playwright install --with-deps chromium # ADAPT: <web>
       - run: pnpm build
-      # ADAPT: start API + web (or use webServer in playwright.config.ts), then:
-      - run: pnpm --filter academyos-web exec playwright test --grep @regression
+      # ADAPT: start the API + web app (or use webServer in playwright.config.ts)
+      - run: pnpm --filter <web> exec playwright test --grep @regression # ADAPT: <web>
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report
-          path: apps/web/playwright-report/
+          path: <web>/playwright-report/ # ADAPT: <web>
           retention-days: 7

@@ -1,20 +1,6 @@
-# Project Workspace — Claude Code Guidance
+@AGENTS.md
 
-## Skills & Automatic Inventory Lookup (MANDATORY)
+## Claude Code notes
 
-**Always consult [`docs/SKILL_INVENTORY.md`](file:///./docs/SKILL_INVENTORY.md) first on every new task or request.**
-Never guess a skill or start coding without checking our 4-tier capabilities (Tier 0 Product, Tier 1 Herdr Orchestration, Tier 2 App Implementation, Tier 3 Craftsmanship). Follow the PM protocol: suggest the best-fit skill and procedure, explain why, and ask for the user's opinion before taking action.
-
-## Herdr Multi-Agent Orchestration Mandate (CRITICAL)
-
-Never call Claude's internal `Task` tool. When coordinating work across developers, reviewers, or QA, dispatch background Herdr terminals:
-```bash
-hc run --bg --name dev-T01 developer "..."
-hc wait dev-T01
-```
-
-## Git Safety Rules
-
-- Never `git push --force` or delete remote branches without explicit permission.
-- Before switching branches or resetting, verify `git status` and stash uncommitted work.
-- Atomic commits follow Conventional Commits (`<type>(<scope>): <message>`).
+- Under Herdr, never use the `Task`/`Agent` tool for workers; dispatch with `hc run --bg` (see `herdr-protocol`).
+- Skills live in `.claude/skills/` (symlinks to `.agents/skills/`). Edit the `.agents/skills/` copy.

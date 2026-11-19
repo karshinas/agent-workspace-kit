@@ -1,0 +1,112 @@
+---
+name: herdr-protocol
+description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Load it whenever you dispatch, supervise or resume Herdr workers (design-driven-development, jira-work, jira-test, review-driven-optimization).
+---
+
+# Herdr Protocol
+
+One definition of how agents work together. Workflow skills say *what* to do; this says *how* workers are run. Project values (base branch, check commands, apps) come from `AGENTS.md` → **Project facts**.
+
+## 1. Dispatch
+
+**Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks): they are invisible in the Herdr GUI/mobile and break failover. Every worker is a Herdr terminal:
+
+```bash
+hc run --bg --name <worker-name> --cwd <repo-path> <role> "<brief>"
+```
+
+- `<role>` is a template in `~/.config/herdr-core/templates/` (`tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`).
+- Name workers `<role>-<ticket>` (`dev-T03`, `reviewer-T03`, `qa-PROJ-12`) so parallel tasks never collide.
+- Only if `hc` is missing (`command -v hc` is empty) may you use the engine's native subagent tool, with the same brief and handoff rules.
+- Spawn agents only when parallel work saves time; a one-file change needs no team. Never let two workers edit the same file at once.
+
+## 2. The brief (mandatory, all seven)
+
+Workers have no access to your conversation. Every brief states:
+
+1. **Workspace:** `docs/task-plans/<task>/` and which files in it to read.
+2. **Task:** the exact checklist (paste the ticket's "What to do").
+3. **Inputs:** prior handoff files it depends on.
+4. **Code pointers:** relevant source paths + line numbers.
+5. **Output:** its handoff path, `docs/task-plans/<task>/handoff-<worker>.md`.
+6. **Done when:** the acceptance criteria.
+7. **Scope:** the only files/dirs it may touch; what it must not touch.
+
+Also tell it: *print `DONE: <sub-task>` after each sub-task, and report with `hc send $HC_TERMINAL_ID "<worker>: <status>"`.*
+
+## 3. Handoff file (written before a worker reports done)
+
+```markdown
+## Handoff — <worker> — <ticket> — <date>
+**Status:** completed | partial | blocked
+**Inputs read:** <files>
+**Changed:** <path — what — why>
+**Verified:** <finding — evidence: file:line, command output, screenshot>
+**Inferred:** <finding without direct evidence, marked as inferred>
+**Checks:** <command → passed / failed / not run>
+**Blockers / user input needed:** <or none>
+**Notes for next agent:** <what the next worker needs that the code doesn't show>
+```
+
+No handoff file = the work counts as **partial**.
+
+## 4. Wait, read, verify
+
+```bash
+hc wait <name>            # or: hc wait --children all
+hc read --lines 100 <name>
+hc get <name>             # status
+hc send <name> "<answer>" # answer a worker's question
+```
+
+- Read the handoff **and the changed files**. Never trust a summary alone.
+- A `partial`/`blocked` handoff is never evidence for the next step. Keep it; don't discard partial work.
+- If one worker is blocked, independent workers continue.
+- Never claim a check, test or screenshot ran unless the tool actually ran it.
+
+## 5. Engine failover (`.agents/roles.json`)
+
+Each role has an engine chain (e.g. `claude → agy → codex`) with model and flags.
+
+1. Worker stops, or `hc get` shows `error`/`blocked` → `hc read --lines 30 <name>`.
+2. Quota signs (`usage limit`, `rate limit`, `quota exceeded`, `insufficient credit`, `overloaded`, `429`) → respawn on the next engine in the role's chain:
+   ```bash
+   hc kill <name> && hc rm <name>
+   hc run --bg --name <name> --cwd <repo-path> <next-engine-bin> <its base_flags> "Resume <ticket> per docs/task-plans/<task>/brief-<ticket>.md. Inspect git diff for work done so far. Write handoff-<name>.md."
+   ```
+3. Tests failing twice on the same step → respawn on a stronger model or higher effort (same chain).
+4. Whole chain exhausted → mark the ticket `BLOCKED (QUOTA_EXHAUSTED)` in `PROGRESS.md`, tell the user, stop. Work is safe on disk and in git.
+
+## 6. Stateless resume handshake
+
+Any engine, any session, triggered by `"<task> + <workflow skill>"`:
+
+1. Read `docs/task-plans/<task>/PROGRESS.md`: which tickets are DONE / IN-PROGRESS / TODO.
+2. Read the plan and the latest handoffs in that folder.
+3. `git status`, `git diff`, `git log -5`: what was written before the last session stopped.
+4. Announce: *"Resuming <task>: T-01..T-02 done; T-03 in progress (steps 1–2 ticked, uncommitted changes in <files>). Continuing from step 3."*
+5. Continue from the **first unticked box**. Never redo ticked steps.
+
+## 7. PROGRESS.md (the live board)
+
+`docs/task-plans/<task>/PROGRESS.md`:
+
+```markdown
+# Progress — <task>
+Branch: <branch> · Snapshot: <sha> · Status: IN-PROGRESS | COMPLETE
+| ID | Title | Layer | Depends | Status | Done |
+|----|-------|-------|---------|--------|------|
+| T-01 | … | Backend | — | TODO | |
+
+## T-01 · <title>
+- [ ] <sub-task>
+Acceptance: <checkable criteria>
+
+## Run log
+### T-01 — <date> — <engine>
+Done: … · Checks: lint ✓ typecheck ✓ test ✓ · Notes for next agent: …
+```
+
+- Only the coordinator (Tech Lead / Lead) edits it. Tick each box **as soon as it's verified**, never in a batch at the end.
+- Once approved, the ticket list is locked: only statuses, ticks and run-log entries change. A scope change goes back to the user.
+- Statuses: `TODO`, `IN-PROGRESS`, `BLOCKED (<why>)`, `DONE`, `SKIPPED` (deferred placeholders).

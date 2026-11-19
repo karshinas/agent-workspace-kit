@@ -1,158 +1,113 @@
 ---
 name: jira-work
-description: Takes a Jira ticket number (or the user's next assigned ticket), works out what kind of change it is (bug fix, new feature, change to an existing feature, or chore), runs a named team (Ana the analyst, Dev the developer, Tess the tester) with the session as Lead answering their questions, commits locally, then shows a full report (what was asked, what was done, the code changes, test results). Keeps the Jira status in step (assigns the ticket and moves it to In Progress when work starts, Dev Completed when the user confirms). Only after the user confirms does it push, open the GitHub PR and post a Jira comment saying what was done. Anyone can resume a ticket. Use for "/jira-work AOS-12", "work on AOS-12", "fix AOS-12", "pick my next ticket", "continue AOS-12".
+description: Takes a Jira ticket key (or the user's next assigned ticket), works out the kind of change (bug, new feature, change, chore), runs a Herdr team (ticket-analyst, developer, reviewer, qa) with the session as Lead answering their questions, commits locally, then shows a full report. Keeps Jira in step (assign + In Progress at start, Dev Completed on confirmation). Only after the user confirms does it push, open the PR and post the Jira comment. Anyone can resume a ticket. Use for "/jira-work KEY-12", "work on KEY-12", "fix KEY-12", "pick my next ticket", "continue KEY-12".
 ---
 
-# Jira Work (Herdr Multi-Agent Orchestration)
+# Jira Work
 
-You are the **Lead** in the user's session. You talk to the user, decide, approve and coordinate workers using **Herdr (`hc`)**. You don't write bulk code or manual regression tests yourself; your Herdr workers do:
+You are the **Lead**: you talk to the user, decide, answer workers' questions and verify their work. Workers do the bulk work as Herdr terminals: load `herdr-protocol` for dispatch, briefs, handoffs and failover. Project values (base branch, apps, check commands, Jira key, local URL) come from `AGENTS.md` → Project facts.
 
-| Name / Role | Herdr Template | Job |
-|---|---|---|
-| **Ana / Analyst** | `tech-lead` or session | Reads ticket, docs, code, and design; drafts brief + open questions |
-| **Dev** | `developer` | Implements atomic plan steps via `hc run --bg --name dev-<KEY> developer "..."` |
-| **Reviewer** | `reviewer` | Audits code diff against 5-axis quality gates via `hc run --bg --name reviewer-<KEY> reviewer "..."` |
-| **Tess / QA** | `qa` | Tests against ticket requirements via `hc run --bg --name qa-<KEY> qa "..."` |
-
-> [!IMPORTANT]
-> **Herdr Orchestration Mandate**: Per `/fcm/AGENTS.md`, never spawn in-process subagents (`subagent_type` / `Task` / `invoke_subagent`). All workers must be spawned as background Herdr terminals via `hc run --bg`. Wait reactively with `hc wait <name>` and communicate with `hc send <name> "<message>"`.
-
-`JIRA` = `python3 .claude/skills/jira-setup/scripts/jira.py` · Progress file: `.ai/work/<KEY>.md` (template: `.claude/skills/jira-work/progress-template.md`)
+`JIRA` = `python3 .claude/skills/jira-setup/scripts/jira.py` · Workspace: `docs/task-plans/<KEY>/` (`PROGRESS.md` from `progress-template.md` in this folder; `brief.md`, `report.md`, handoffs).
 
 ## Hard rules
-- **Ask the user** whenever something is unclear, missing, marked `(assumed)`, an `Open question`, `BLOCKED`, or conflicts with existing code. One message, max 3 questions.
-- **Nothing leaves this machine without the user's OK.** Commit locally as you go; push, open the PR and post the Jira comment only after the user confirms the report (Step 8).
-- **Jira status is kept in step automatically** (no extra question): the AOS workflow is `To Do → In Progress → Dev Completed → Deployed → Done`.
 
-  | When | Jira |
-  |---|---|
-  | User says "OK to start" (Step 5) or resumes a ticket | `JIRA assign AOS-12` (if unassigned), `JIRA move AOS-12 "In Progress"` |
-  | User confirms the report (Step 9) | comment with what was done, then `JIRA move AOS-12 "Dev Completed"` |
-  | Deployed / Done | not here: `Deployed` after a release, `Done` from `jira-test` |
-
-  If a move fails, show the statuses the error lists and ask. Never move a ticket backwards without asking.
-- Never merge, never force-push, never push to `main`/`master`.
-- Follow the root `CLAUDE.md` and the `CLAUDE.md` + `AGENTS.md` of every app the ticket touches (`apps/api`, `apps/web`). Use the app skills for the work itself: `new-module`, `schema-change`, `new-job` in the API; `new-screen`, `api-sync` in the web app. Use the shared code (API `src/lib`, web `components/page-states`, `components/data-list/*`, `components/ui/*`).
-- **Commits and PR titles follow commitlint** (Conventional Commits, enforced by a git hook): `<type>(<module>): <what, lower case>` with the ticket in the footer `Refs: AOS-12`. A message starting `AOS-12:` is rejected.
+- **Ask** whenever something is unclear, marked `(assumed)`, an open question, `BLOCKED`, or in conflict with existing code. One message, max 3 questions.
+- **Nothing leaves the machine without the user's OK.** Commit locally as you go. Push, PR and Jira comment come only after the report is confirmed (Step 8).
+- **Jira status follows automatically** (no extra question): start or resume → `JIRA assign <KEY>` (if unassigned; someone else's → ask) + `JIRA move <KEY> "In Progress"`; report confirmed → comment + `JIRA move <KEY> "Dev Completed"`. Later statuses come from releases and `jira-test`. A move fails → show the statuses the error lists and ask. Never move a ticket backwards without asking.
+- Never merge, never force-push, never push to the base branch or `main`.
+- Follow the `AGENTS.md`/`CLAUDE.md` of every app the ticket touches, and use the project's stack skills and shared code.
+- Commits: `<type>(<module>): <what, lower case>` with footer `Refs: <KEY>`.
 
 ## Step 0 · Preconditions
-1. `JIRA check` (fails → tell them to run `/jira-setup`, stop).
-2. `git status` clean? If not, ask what to do with the changes. `gh auth status` works? If not, ask them to run `! gh auth login`.
-3. Ticket is a UI change (or has a `Design:` line)? Figma access: MCP tools `mcp__figma__*` if available (ToolSearch "figma"), else `FIGMA check` (`FIGMA` = `python3 .claude/skills/figma-setup/scripts/figma.py`). Neither works → tell the user: "Figma isn't connected. Run `/figma-setup` (3 min), then `/jira-work AOS-12` again." and stop.
-4. Local stack available for testing: the database is reachable (`pnpm --filter academyos-api db:check`). If not, point to `/repo-setup` Step 6b.
+
+1. `JIRA check` (fails → "run `/jira-setup`", stop). `git status` clean (if not, ask). `gh auth status` (if not, ask them to run `! gh auth login`).
+2. UI ticket, or one with a `Design:` line → run the **Figma access check** in `figma-setup`.
+3. The local stack runs (the database is reachable; the dev URL from Project facts responds). If not, point to `/repo-setup`.
 
 ## Step 1 · Choose the ticket
-- Key given (`/jira-work AOS-12`) → use it.
-- No key → `JIRA mine`, propose the top **To Do** ticket, ask "Work on AOS-12 <title>?"
+
+Key given → use it. No key → `JIRA mine`, propose the top **To Do** ticket: "Work on <KEY> <title>?"
 
 ## Step 2 · New or resume?
-`git fetch`, then look for a local or remote branch starting `AOS-12-`.
-- **Exists** → check it out, read `.ai/work/AOS-12.md` and `AOS-12-brief.md`, show: owner, done steps, **next step**, open questions. If the Jira assignee isn't the current user, warn and ask before continuing. Ask "Continue from step N?"; on yes make sure Jira says In Progress (`JIRA move AOS-12 "In Progress"`) → go to Step 6.
+
+`git fetch`, then look for a branch starting with `<KEY>-`.
+- **Exists** → check it out and run the resume handshake (`herdr-protocol` §6) on `docs/task-plans/<KEY>/`. Show owner, done steps, the **next step** and open questions. Jira assignee isn't the current user → warn and ask. "Continue from step N?" → yes → In Progress → Step 6.
 - **Doesn't exist** → Step 3.
 
-## Step 3–4 · Ana analyses the ticket
-1. Agent `ticket-analyst` (Ana) with `model` from the table, prompt: the ticket key + "full brief and every question, don't guess".
-2. Save her brief to `.ai/work/AOS-12-brief.md` (a resumed ticket reads it instead of re-running Ana). Read it: you must understand the ticket well enough to answer Dev's and Tess's questions later; if anything in the brief is thin, send her back with SendMessage.
-3. Show the user: kind + scope in one line (e.g. "AOS-12 is a **bug** in `apps/api` students list: …"), dependencies not Done, and the questions you can't answer yourself (answer the rest from the sources, say so). All questions in one message (hard rule 1). Record answers in Decisions.
-4. Kind/branch/commit type come from this table:
+## Step 3 · Analyse
+
+Spawn `ticket-analyst` with the ticket key: "full brief and every question, don't guess" → `docs/task-plans/<KEY>/brief.md`. Read it until you could answer Dev's and QA's questions; if it's thin, send it back with `hc send`. Show the user: kind + scope in one line, dependencies that aren't Done, and the questions you can't answer from the sources. Record the answers under **Decisions**.
 
 | Kind | Commit type | Branch |
 |---|---|---|
-| Bug | `fix` | `AOS-12-fix-<short>` |
-| New feature | `feat` | `AOS-12-<short>` |
-| Change to an existing feature | `feat` (or `fix` if it corrects behaviour) | `AOS-12-<short>` |
-| Chore / tech task | `refactor` / `chore` / `docs` / `test` | `AOS-12-<short>` |
+| Bug | `fix` | `<KEY>-fix-<short>` |
+| New feature | `feat` | `<KEY>-<short>` |
+| Change to an existing feature | `feat` (`fix` if it corrects behaviour) | `<KEY>-<short>` |
+| Chore / tech task | `refactor` / `chore` / `docs` / `test` | `<KEY>-<short>` |
 
-## Step 5 · Plan and pick the worker
-Start from Ana's suggested plan. Short plan, one line per step, each naming the app (`api:`, `web:`, `both:`):
-- **Bug:** (1) failing test that reproduces it, (2) fix at the root cause, (3) the test now passes, plus related tests.
-- **New feature:** schema/API → contract (`openapi:export`, `api:generate`) → screen → tests (one per Expected Behaviour line).
-- **Change:** update the existing code + update the tests whose expected result changed (say which) + new tests for the new behaviour.
+## Step 4 · Plan
+
+One line per step, each naming the app:
+- **Bug:** a failing test that reproduces it → fix at the root cause → the test passes, plus related tests.
+- **New feature:** schema/API → contract (regenerate the client if the project does that) → screen → one test per Expected Behaviour line.
+- **Change:** update the code + the tests whose expectation changed (say which) + new tests for the new behaviour.
 - **Chore:** the change + proof nothing else moved (same tests green, contract unchanged).
 
-Tests: titles start with `AOS-12`. Vitest unit/component tests inside the app; Playwright end-to-end tests (tagged `@regression`) in `apps/web/e2e/regression/` once Playwright is set up (see `jira-test`).
+Test titles start with `<KEY>`; e2e tests are tagged `@regression` (see `jira-test`).
 
-Pick the cheapest Dev worker that fits:
+Model for the developer, cheapest that fits (from the `developer` chain in `roles.json`):
 
-| Worker | Pick when |
+| Model tier | Pick when |
 |---|---|
-| `dev-light` (Haiku) | ≤ ~3 files, no auth/permission/money/schema change, e.g. a label, a filter, a small bug |
-| `dev-standard` (Sonnet) | normal feature or bug: form + validation + API + tests, small schema change |
-| `dev-heavy` (Opus) | money, permissions, security, tenant isolation, migrations with data, or many modules |
+| light (e.g. Haiku) | ≤ ~3 files; no auth, permission, money or schema change |
+| standard (e.g. Sonnet) | normal feature/bug: form + validation + API + tests, small schema change |
+| heavy (e.g. Opus) | money, permissions, security, tenant isolation, data migrations, many modules |
 
-Show kind + plan + worker, ask "OK to start?" Then:
-- Create the branch (Step 3 table) from the latest `main`.
-- Create `.ai/work/AOS-12.md` from the template (kind, plan, worker, owner = git user).
-- Jira: `JIRA assign AOS-12` if it has no assignee (if it belongs to someone else, ask first), then `JIRA move AOS-12 "In Progress"`. Tell the user in one line.
+## Step 5 · Start
 
-## Step 6 · Build with Herdr (loop per plan step)
-1. Dispatch Developer worker via Herdr CLI:
-   ```bash
-   hc run --bg --name dev-<KEY> developer "Execute step $STEP for ticket <KEY> per .ai/work/<KEY>-brief.md. App: <api|web>. Touch only assigned files. Verify pnpm typecheck && pnpm test. Save diff summary to .ai/work/<KEY>-step-$STEP.md and report completion."
-   hc wait dev-<KEY>
-   ```
-2. Worker reports a **question** → answer it as Lead ("Answering the team") via `hc send dev-<KEY> "<answer>"`.
-3. Worker reports **tests failing twice** → escalate effort level or model via Herdr (`roles.json`).
-4. After each step: review the worker's diff yourself (must match plan and repo rules), tick the step in progress file, set **Next**, and **commit locally**: `<type>(<module>): <step>` + footer `Refs: <KEY>`. Don't push yet.
-5. Dispatch Reviewer worker before moving forward:
-   ```bash
-   hc run --bg --name reviewer-<KEY> reviewer "Review git diff for ticket <KEY>. Verify 5-axis quality, rule compliance, and anti-bloat standards."
-   hc wait reviewer-<KEY>
-   ```
+Show kind + plan + model; ask "OK to start?" Then: create the branch from the latest base branch, create `PROGRESS.md` from the template, and update Jira (Hard rules) with one line to the user.
 
-## Step 7 · QA tests everything via Herdr
-1. Dispatch QA Verifier via Herdr:
-   ```bash
-   hc run --bg --name qa-<KEY> qa "Verify ticket <KEY> against requirements in .ai/work/<KEY>-brief.md. Run typecheck, lint, unit tests, and Playwright e2e/regression. Check live UI vs Figma screenshots in .ai/work/<KEY>/design/. Save evidence report to .ai/work/<KEY>-qa-report.md."
-   hc wait qa-<KEY>
-   ```
-2. QA's questions → answer as Lead via `hc send qa-<KEY> "<answer>"`.
-3. Defects → dispatch Developer to fix (Step 6 loop), commit, then ask QA to re-test. Repeat until green or ask the user.
-4. Commit any tests QA added: `test(<module>): …` + `Refs: <KEY>`.
-5. QA's results table, coverage, and design comparisons go into the final report. Never report green without QA verification.
+## Step 6 · Build (loop per plan step)
 
-## Step 8 · Report, then wait for confirmation
-Show the user this report (keep it scannable), and save it as `.ai/work/AOS-12-report.md`:
+1. Spawn `developer` (`dev-<KEY>`) with a brief for this step (the 7 items). Answer its questions with `hc send`.
+2. Review its diff yourself (it must match the plan and the repo rules), tick the step, set **Next**, commit locally.
+3. Spawn `reviewer` (`reviewer-<KEY>`) on the diff before moving on. Defects → back to the developer.
+
+## Step 7 · QA
+
+Spawn `qa` (`qa-<KEY>`): verify against the Expected Behaviour lines in `brief.md`, run all check commands plus the e2e/regression suite, and compare the UI with the Figma frames using `verify-ui` → `qa-report.md`. Defects → Step 6 loop → re-test, until green or you need to ask the user. Commit any tests QA added (`test(<module>): …`). Never report green without QA's run.
+
+## Step 8 · Report, then wait
+
+Save as `docs/task-plans/<KEY>/report.md` and show it:
 
 ```
-## AOS-12 · <title>   (<kind>, branch AOS-12-…, N commits, not pushed)
-
+## <KEY> · <title>   (<kind>, branch <KEY>-…, N commits, not pushed)
 **Asked:** 1–2 lines from the ticket.
-**Cause** (bugs only): what was wrong and why.
-**Done:**
-- apps/api/src/services/students.ts: <what changed and why>
-- apps/web/src/features/students/students-table.tsx: <…>
-**Code:** the key parts of `git diff main...HEAD` (trimmed hunks; full diff with `git diff main...HEAD`).
-**Tests:** added/updated (names) · results table (command → pass/fail).
+**Cause** (bugs): what was wrong and why.
+**Done:** - <file>: <what changed and why>
+**Code:** key hunks of `git diff origin/<base>...HEAD`.
+**Tests:** added/updated (names) · results (command → pass/fail).
 **API contract:** unchanged / additive / breaking (+ what).
-**Design differences** (UI): figma vs built, and why (or "matches design").
+**Design differences:** Figma vs built, and why (or "matches design").
 **How to check it:** URL, login, clicks, expected result.
 **Open points / risks:** …
-**Proposed PR:** title `<type>(<module>): <title> (AOS-12)` + body (Asked / Done / Tests / How to check / Open points).
-**Proposed Jira comment** (posted on confirmation, then the ticket moves to Dev Completed):
-  Dev completed · branch `AOS-12-…` · PR <link after push>
-  Asked: … / Kind: bug | feature | change | chore
-  Done: one bullet per change, in plain words (what users or developers will notice)
-  Files: the main files changed
-  Tests: what was added · results (pass counts)
-  How to check: URL, login, steps, expected result
-  Open points: … (or none)
+**Proposed PR:** `<type>(<module>): <title> (<KEY>)` + body (Asked / Done / Tests / How to check / Open points).
+**Proposed Jira comment:** Dev completed · branch · PR <link after push> · Asked · Kind · Done (plain words) · Files · Tests · How to check · Open points.
 ```
 
-Ask: **"Push this branch, create the PR, add this comment to AOS-12 and move it to Dev Completed?"**
-- **Changes requested** → back to Step 6 with the feedback, then report again.
-- **Yes** → Step 9.
+Ask: **"Push this branch, create the PR, post this comment and move <KEY> to Dev Completed?"** Changes requested → Step 6, then report again.
 
-## Step 9 · Push, PR, Jira (only after the user's yes)
+## Step 9 · Push, PR, Jira (only after yes)
+
 1. `git push -u origin <branch>`.
-2. `gh pr create --base main --title "<type>(<module>): <title> (AOS-12)" --body-file <file>` (body from the report, ending with the attribution line). Show the PR link.
-3. Write the confirmed comment (with the PR link filled in) to `.ai/work/AOS-12-comment.md`, then `JIRA comment AOS-12 --file .ai/work/AOS-12-comment.md` and `JIRA move AOS-12 "Dev Completed"`.
-4. Mark the progress file `Status: Dev completed`, commit, push.
-5. Reply with: PR link, Jira status, and the comment as posted.
-If `gh` is missing, push anyway, give the compare link (`https://github.com/<org>/<repo>/compare/main...<branch>?expand=1`) in the comment and tell the user to install `gh`.
+2. `gh pr create --base <base> --title "…" --body-file docs/task-plans/<KEY>/pr.md` → show the link. No `gh` → push anyway and give the compare link.
+3. Write the comment with the PR link to `docs/task-plans/<KEY>/comment.md` → `JIRA comment <KEY> --file …` → `JIRA move <KEY> "Dev Completed"`.
+4. `PROGRESS.md` → `Status: Dev completed`; commit and push.
+5. Reply: PR link, Jira status, the comment as posted.
 
 ## Pausing
-If the user stops or the session ends mid-way: make sure the progress file's **Next** and **Open questions** are current and commit locally. Ask whether to push the branch so someone else can continue (a teammate can only resume a pushed branch). Offer (ask first) a Jira comment: "Paused at step N/M on branch AOS-12-… Next: …". The status stays In Progress.
 
-## Output style
-Short. Tables and bullets. Full text only for the report and anything the user must approve.
+User stops mid-way → make **Next** and **Open questions** current and commit locally. Ask whether to push so a teammate can resume (only a pushed branch can be resumed). Offer a Jira comment: "Paused at step N/M on <branch>. Next: …". The status stays In Progress.
+
+Output style: short; tables and bullets. Full text only for the report and anything the user must approve.

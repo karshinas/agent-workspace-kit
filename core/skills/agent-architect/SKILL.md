@@ -1,57 +1,36 @@
 ---
 name: agent-architect
-description: Analyzes a target project repository, references the master skill inventory and agent roles from agent-workspace-kit, and configures the complete 4-tier multi-agent ecosystem (Herdr templates, roles.json failover, .agents/skills, .claude/skills, and customized SKILL_INVENTORY.md). Use whenever bootstrapping a new project or bringing our agent workflow into an existing repository.
+description: Installs or upgrades the agent-workspace-kit in a target repository — runs the bootstrapper (skills, roles.json failover, Herdr templates, AGENTS.md/CLAUDE.md/GEMINI.md, SKILL_INVENTORY.md), fills in the AGENTS.md Project facts, and writes the project's Tier 2 stack skills (<stack>-rules, <stack>-new-module). Use when bootstrapping a new project, bringing the agent workflow into an existing repo, or upgrading a project to the latest kit skills.
 ---
 
 # Agent Architect
 
-You are the **Agent Architect**. Your job is to equip any new or existing software project with our full-flow multi-engine AI engineering ecosystem.
+Kit root: `$AGENT_WORKSPACE_KIT` (default `~/agent-workspace-kit`). If it's not there, ask where the kit is cloned.
 
-You reference the master **`agent-workspace-kit`** at `/home/adroitminds/agent-workspace-kit/` and configure:
-1. **Tier 0:** Product & Pre-Code Skills (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`, `user-stories`, `jira-ticket`, `figma-setup`)
-2. **Tier 1:** Herdr Multi-Agent Orchestration (`pm`, `design-driven-development`, `jira-work`, `jira-test`, `module-code-review`, `sync-branch`)
-3. **Tier 2:** Tailored Stack Implementation Skills (customized for the target's frontend/backend frameworks)
-4. **Tier 3:** Universal SWE Craftsmanship (25+ TDD, simplification, security, and performance skills)
-5. **Herdr Governance & Roles:** `roles.json` automated 3-way quota failover (Claude ↔ Antigravity ↔ Codex) and Herdr templates in `~/.config/herdr-core/templates/`.
+## Step 1 · Bootstrap
 
----
-
-## The Bootstrapping Workflow
-
-When asked to setup or scaffold a project:
-> `run agent-architect /path/to/project`
-
-### Step 1: Scan Target Codebase
-Inspect the target directory structure, configuration files, and package manifests:
-* **Languages & Runtimes:** Node / TypeScript, Python, Go, Rust, Java.
-* **Frameworks:** Next.js, React, Vue, Fastify, Express, NestJS, Django, FastAPI.
-* **Databases & ORMs:** Postgres, Drizzle, Prisma, TypeORM, SQLAlchemy.
-* **Testing:** Playwright, Vitest, Jest, Pytest.
-* **Monorepo:** PNPM workspaces, Turborepo, Nx, or standalone.
-
-### Step 2: Run Master Bootstrapper
-Execute the kit's automated bootstrapper:
 ```bash
-python3 /home/adroitminds/agent-workspace-kit/scripts/bootstrap.py <target-path>
+python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <target>            # first install
+python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <target> --update   # refresh kit skills + templates
 ```
-This automatically:
-- Copies the universal core skills into `<target>/.agents/skills/` and `<target>/.claude/skills/`.
-- Installs `<target>/.agents/roles.json` with multi-engine failover.
-- Registers any missing Herdr templates in `~/.config/herdr-core/templates/`.
-- Installs `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`.
-- Generates `<target>/docs/SKILL_INVENTORY.md`.
 
-### Step 3: Synthesize Stack-Specific Tier 2 Skills
-Based on what was detected in Step 1, author 2 framework-specific skills in `<target>/.claude/skills/` and `<target>/.agents/skills/`:
-1. **`<stack>-rules`**: Synthesizes the architecture, invariant rules, and silent traps for that framework (e.g. `fastify-drizzle-rules`, `nextjs-react19-rules`, `django-postgres-rules`).
-2. **`<stack>-new-module`**: An 8-step pipeline tailored to adding modules in that specific framework (*Design ➔ Schema ➔ Migration ➔ Routes ➔ Tests ➔ Docs*).
+It copies the kit skills to `<target>/.agents/skills/` (symlinked from `.claude/skills/`), installs `.agents/roles.json`, registers the Herdr templates, creates `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `docs/SKILL_INVENTORY.md` if they're missing, and pre-fills the detectable Project facts. It never overwrites the project's own files or Tier 2 skills.
 
-### Step 4: Final Verification & Handshake
-1. Verify that `roles.json` is valid JSON:
-   `node -e 'JSON.parse(require("fs").readFileSync("<target>/.agents/roles.json"))'`
-2. Verify that `<target>/docs/SKILL_INVENTORY.md` reflects all 4 tiers.
-3. Report back to the User:
-   * Target Project Name & Stack Summary
-   * Skills Installed (Count & Tiers)
-   * Herdr Templates Active
-   * Exact commands to trigger `@pm`, `@tech-lead`, or specific skills in the new repo.
+## Step 2 · Complete the Project facts
+
+Open `<target>/AGENTS.md` → **Project facts** and replace every `{{…}}` and `_fill in_` with facts from the repo (README, `package.json` scripts, CI config, `docker-compose.yml`, migration folders, seed files). Unknown → ask the user; never guess URLs or credentials. Test logins must be local seed accounts only, never real ones.
+
+## Step 3 · Write the Tier 2 stack skills
+
+Read the real code (two or three existing modules end to end) and write, in `<target>/.agents/skills/`:
+
+1. **`<stack>-rules`** (e.g. `fastify-drizzle-rules`, `nextjs-rules`): architecture, invariants, and the silent traps. Each rule cites a real file as its example.
+2. **`<stack>-new-module`**: the project's own ordered steps for adding a module (e.g. permission → table → migration → routes → client → screen → tests), with the exact commands.
+
+Keep each under ~150 lines. Then add both to the Tier 2 section of `docs/SKILL_INVENTORY.md`.
+
+## Step 4 · Verify and report
+
+- `python3 -m json.tool <target>/.agents/roles.json >/dev/null` and check that the engine binaries exist (`command -v claude agy codex hc`).
+- `ls -l <target>/.claude/skills | head` shows symlinks; no `{{` placeholders are left in `AGENTS.md`.
+- Report: stack summary, skills installed, Tier 2 skills written, facts still unknown, and how to start (`hc run --name pm pm "<task>"` or `/pm "<task>"`).

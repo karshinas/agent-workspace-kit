@@ -1,55 +1,39 @@
-# Project Workspace — Multi-Agent Engineering Instructions
+# Project Workspace — Agent Instructions
 
-This document governs agent behavior across all AI engines (**Google Antigravity / AGY**, **Anthropic Claude Code**, and **OpenAI Codex**).
+Read by every engine: **Claude Code**, **Google Antigravity (AGY)** and **OpenAI Codex**. `CLAUDE.md` and `GEMINI.md` only add engine-specific notes on top of this file.
 
----
+## 1. Project facts (single source of truth)
 
-## 1. Herdr Multi-Agent Orchestration Mandate (CRITICAL)
+Skills never hardcode these; they read them here. Fill in every `_fill in_` once.
 
-When operating under Herdr (`hc` command available in `PATH`):
+| Fact | Value |
+|---|---|
+| Base branch (PRs target it, features branch from it) | `{{BASE_BRANCH}}` |
+| Package manager | `{{PACKAGE_MANAGER}}` |
+| Repos / apps (paths from the workspace root) | `{{APPS}}` |
+| Check commands (must pass before any commit) | `{{CHECKS}}` |
+| Design reference (Figma file, prototype URL or `designs/` folder) | _fill in_ |
+| Local URLs + test login (for QA / Playwright) | _fill in_ |
+| Migration folders | _fill in or "none"_ |
+| Jira project key (if Jira is used) | _fill in or "none"_ |
 
-> [!CAUTION]
-> **STRICT BAN ON INTERNAL SUBAGENTS**:
-> - **In Google AGY**: NEVER call the `invoke_subagent` tool.
-> - **In Claude Code**: NEVER call the `Task` tool (which spawns internal `general-purpose` sub-threads).
-> - **In OpenAI Codex**: NEVER call internal background task tools.
-> 
-> **Why?** Internal subagents remain invisible to Herdr, do not appear in the Herdr GUI sidebar or Herdr Mobile, and break cross-engine quota failover.
+## 2. Skills
 
-### The Required Dispatch Pattern
-Every worker (`developer`, `reviewer`, `qa`, `git-sync`) **MUST** be spawned into Herdr as an independent background terminal via shell:
+Before starting any task, match it against [`docs/SKILL_INVENTORY.md`](docs/SKILL_INVENTORY.md). Follow the PM rule **Propose → Align → Execute**: name the skill and procedure, say why, and wait for the user's OK. If the user attached a skill, use it, outline the procedure and confirm.
 
-```bash
-# Developer slice:
-hc run --bg --name dev-T01 developer "Execute ticket T-01 per docs/task-plans/... Report completion back to tech-lead."
+## 3. Multi-agent work (Herdr)
 
-# Reviewer:
-hc run --bg --name reviewer-T01 reviewer "Review ticket T-01 diff. Write review-T-01.md."
+When `hc` is on `PATH`, follow the `herdr-protocol` skill. The one rule that never bends:
 
-# QA Verifier:
-hc run --bg --name qa-T01 qa "Verify ticket T-01 against proto. Write qa-T-01.md."
-```
+> **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks). Every worker is a Herdr terminal: `hc run --bg --name <name> <role> "<brief>"`. In-process subagents are invisible in the Herdr GUI/mobile and break engine failover.
 
-### Waiting & Synchronization
-- Wait reactively using: `hc wait <worker-name>`.
-- Read handoffs from disk: `docs/task-plans/<task>/handoff-<layer>-T-xx.md`.
-- Communicate via Herdr messaging: `hc send <target> "<message>"`.
+## 4. The disk is the memory
 
----
+All plans, briefs, handoffs and progress live in `docs/task-plans/<task>/` (`PROGRESS.md` is the live board). Any engine can resume any task from disk + `git status`; never rely on chat history.
 
-## 2. The Disk is the Single Source of Truth
-- All progress, plan documents, and handoffs live under `docs/task-plans/<task-name>/` and `log/development/PROGRESS.md`.
-- Any engine can resume work left by any other engine at any time.
+## 5. Safety
 
----
-
-## 3. Automatic Skill Discovery & Inventory Lookup (MANDATORY)
-
-Whenever a user presents a task, feature ask, or objective:
-1. **Always consult [`docs/SKILL_INVENTORY.md`](file:///./docs/SKILL_INVENTORY.md) first** before starting work.
-2. Match the task against the 4-tier inventory (Tier 0 Product, Tier 1 Herdr Orchestration, Tier 2 App Implementation, Tier 3 Craftsmanship).
-3. If acting as or coordinating with the **PM**: Follow the *Propose, Align, then Execute* rule:
-   - Suggest the recommended skill(s) & rationale.
-   - Outline the step-by-step procedure.
-   - Explicitly ask the user for their opinion/approval before running commands or workers.
-   - If the user explicitly attached a skill, lock into that skill, outline the procedure, and confirm with the user.
+- Never commit, push, open PRs, merge or deploy without the user's explicit OK. Never force-push; never push to the base branch or `main`.
+- Before switching branches or resetting: `git status`, and stash (`git stash push -u -m "<why>"`) anything uncommitted.
+- Commits follow Conventional Commits: `<type>(<scope>): <what>`.
+- Never claim a check, test or screenshot ran unless the tool actually ran it. Report each as passed / failed / not run.

@@ -1,60 +1,58 @@
 ---
 name: jira-test
-description: Tests a Jira ticket after its PR is approved/merged. Builds the regression suite (Playwright, tagged @regression) by adding a test for every Expected Behaviour line that has none, runs the ticket's tests then the full regression, explains failures, and only with the user's OK posts results to Jira, moves the ticket to Done, or raises Bug tickets. Also sets up the GitHub Actions regression workflow once. Use for "/jira-test AOS-12", "test AOS-12", "run regression", "set up CI".
+description: Tests a Jira ticket after its PR is approved or merged. Grows the Playwright regression suite (tagged @regression) by adding a test for every Expected Behaviour line that has none, runs the ticket's tests and then the full regression, explains failures, and only with the user's OK posts results to Jira, moves the ticket to Done, or raises Bug tickets. Also sets up the CI regression workflow once. Use for "/jira-test KEY-12", "test KEY-12", "run regression", "set up CI".
 ---
 
 # Jira Test (regression)
 
-Same rules as `jira-work`: ask every doubt, approval before PR / Jira comment / status change, cheapest worker agent, progress saved so anyone can resume.
+Same rules as `jira-work`: ask every doubt; approval before any PR, Jira comment or status change; cheapest worker model; progress saved so anyone can resume (`docs/task-plans/<KEY>/test.md`, same format as `jira-work/progress-template.md`). Workers follow `herdr-protocol`.
 
-`JIRA` = `python3 .claude/skills/jira-setup/scripts/jira.py`
+`JIRA` = `python3 .claude/skills/jira-setup/scripts/jira.py` · `<web>` = the web app from `AGENTS.md` → Project facts; its local URL and test login come from there too.
 
-## How the regression suite is organised (create on first run)
-- Folder: `apps/web/e2e/regression/` (end-to-end tests drive the web app, which calls the API). Unit and component tests stay with Vitest inside each app.
-- One spec file per ticket: `apps/web/e2e/regression/AOS-12-<short-title>.spec.ts`.
-- One test per Expected Behaviour line; title = `AOS-12 <behaviour>`; tag `@regression`.
-- Traceability = `grep -r "AOS-12" apps/*/e2e apps/*/tests apps/*/src` shows every test for a ticket.
-- Full regression = `pnpm --filter academyos-web exec playwright test --grep @regression`.
-- Tests run against the local stack (`pnpm dev` at the root, seeded database) at `http://lotus.localhost:3000`. Sign-in: `staff@lotus.local` / `AcademyOS-demo-2026` (from `pnpm db:seed`).
+## The suite (created on first run)
+
+- Folder: `<web>/e2e/regression/`, one spec per ticket: `<KEY>-<short-title>.spec.ts`. Unit/component tests stay with the app's unit runner.
+- One test per Expected Behaviour line; title `<KEY> <behaviour>`; tag `@regression`.
+- Traceability: `git grep -l "<KEY>"` lists every test for a ticket.
+- Full regression: `<pm> --filter <web> exec playwright test --grep @regression` (or `npx playwright test --grep @regression` inside `<web>`).
 
 ## Step 0 · Preconditions
-`JIRA check` works; Playwright set up in `apps/web` (`pnpm --filter academyos-web exec playwright --version`). The repo doesn't have it yet: on the first run, ask before adding it (`pnpm --filter academyos-web add -D @playwright/test`, a `playwright.config.ts` with `baseURL: http://lotus.localhost:3000`, an `e2e` script, and `e2e/` excluded from Vitest), and do that as its own PR. Local API + database running (`pnpm dev`).
+
+`JIRA check` passes; Playwright is installed in `<web>` (`npx playwright --version`). Not installed yet → on the first run, ask before adding it: `@playwright/test`, a `playwright.config.ts` with `baseURL` = the local URL, an `e2e` script, `e2e/` excluded from the unit runner. Do that as its own PR. The local stack is running.
 
 ## Step 1 · Which ticket, and is it ready?
-1. `JIRA get AOS-12`. Find its PR: `gh pr list --state all --search "AOS-12"`.
-2. PR merged or approved? If not, tell the user and ask whether to test the PR branch anyway.
-3. Check out the merged default branch (or the PR branch if the user said so). Resume support: if `.ai/work/AOS-12-test.md` exists, show its Next step and ask to continue.
 
-## Step 2 · Coverage check
-List each Expected Behaviour line → matching test (search `AOS-12` in tests). Show a table: behaviour · test · status (covered / missing).
-Lines marked `(assumed)` or with an `Open question` → ask the user what the expected result is. **Expected results come from the ticket and the user, never from the code.**
+1. `JIRA get <KEY>`; find its PR: `gh pr list --state all --search "<KEY>"`.
+2. Not merged or approved → tell the user and ask whether to test the PR branch anyway.
+3. Check out the base branch (or the PR branch, if they said so). `test.md` exists → show its **Next** and ask to continue.
+
+## Step 2 · Coverage
+
+Table: Expected Behaviour line · matching test · covered / missing. Lines marked `(assumed)` or with an open question → ask the user what should happen. **Expected results come from the ticket and the user, never from the code.**
 
 ## Step 3 · Add missing tests (ask first)
-Show which tests will be added. On OK, dispatch a worker via Herdr CLI:
-```bash
-hc run --bg --name dev-test developer "Write missing regression tests for ticket <KEY> per .ai/work/<KEY>-test.md. Add tests only, do not alter product code. Run test suite to verify. Report completion."
-hc wait dev-test
-```
-Save progress in `.ai/work/<KEY>-test.md` (same format as the jira-work template), commit on branch `<KEY>-tests` (`test(<module>): <what>` + footer `Refs: <KEY>`), push.
+
+Show which tests you'll add. On OK spawn `developer` (`dev-test-<KEY>`): "Write the missing regression tests listed in docs/task-plans/<KEY>/test.md. Tests only, no product code. Run them." Commit on `<KEY>-tests` (`test(<module>): …` + `Refs: <KEY>`).
 
 ## Step 4 · Run
-1. `pnpm --filter academyos-web exec playwright test --grep AOS-12` (the ticket's tests).
-2. `pnpm --filter academyos-web exec playwright test --grep @regression` (everything, to catch what the change broke elsewhere).
-3. `pnpm test` at the root (all Vitest suites).
+
+1. The ticket's tests: `… playwright test --grep <KEY>`.
+2. The full regression: `… playwright test --grep @regression` (catches what the change broke elsewhere).
+3. The project's unit test command.
 
 ## Step 5 · Explain failures
-For each failing test classify: **Real bug** (app is wrong vs the ticket) · **Outdated test** (a later ticket legitimately changed the behaviour) · **Flaky** (passes on retry, timing) · **Environment** (server/data not ready). Show evidence (error line, screenshot/trace path). Propose a fix; don't apply app-code fixes here, those go through `jira-work`.
+
+Classify each one: **Real bug** (the app is wrong vs. the ticket) · **Outdated test** (a later ticket legitimately changed the behaviour) · **Flaky** (passes on retry) · **Environment** (server or data not ready). Show evidence (error line, trace/screenshot path) and propose a fix. App-code fixes go through `jira-work`, not here.
 
 ## Step 6 · Report (ask before each action)
-- New tests → PR `test(<module>): regression tests (AOS-12)` (show title/body, ask, `gh pr create`).
-- Jira comment on AOS-12: coverage table summary, ticket tests pass/fail, full regression pass/fail, PR link. Ask, then `JIRA comment`.
-- All green → ask, then `JIRA move AOS-12 "Done"` (workflow: To Do → In Progress → Dev Completed → Deployed → Done; if the team requires Deployed first, follow that order).
-- Real bugs → draft one Bug per bug (Steps to reproduce, Expected, Actual, failing test name, linked to AOS-12), show, ask, then `JIRA create ... --type Bug`.
 
-## One-time: CI so regression runs automatically
-If `.github/workflows/ci.yml` has no e2e job, offer to add one from `.claude/skills/jira-test/ci/regression.yml`:
-1. Adapt install/build/start commands to the repo (package manager, how the app starts, env vars); ask about secrets/test database.
-2. Show the final file, ask, then add it in its own PR. Explain: runs on every PR (blocks merge when red, once branch protection requires it) and after every merge to main.
+- New tests → PR `test(<module>): regression tests (<KEY>)`.
+- Jira comment: coverage summary, ticket tests and full regression pass/fail, PR link.
+- All green → `JIRA move <KEY> "Done"` (if the workflow requires `Deployed` first, follow it).
+- Real bugs → one Bug per bug (steps, expected, actual, failing test, linked to <KEY>) → show, ask, `JIRA create … --type Bug`.
 
-## Output style
-Short tables. Full text only for things the user must approve.
+## One-time: CI
+
+The CI workflow has no e2e job → offer `ci/regression.yml` from this folder. Fill in every `ADAPT:` line (package manager, DB service, env vars, start command), ask about secrets and the test database, show the final file, and add it in its own PR. It runs on every PR (it blocks merges once branch protection requires it) and on every merge to the base branch.
+
+Output style: short tables; full text only for things the user must approve.

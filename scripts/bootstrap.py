@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""
-agent-workspace-kit · Project Bootstrapper
-Scans any target project, configures the 4-tier skill ecosystem,
-registers Herdr agent templates, and creates tailored instructions.
+"""agent-workspace-kit bootstrapper.
+
+Usage: python3 bootstrap.py <target> [--update]
+
+Installs kit skills into <target>/.agents/skills (with .claude/skills symlinks), the
+roles.json failover matrix, Herdr templates, governance files and the skill inventory.
+Project-owned files are never overwritten; --update refreshes kit skills and templates only.
 """
 
-import os
-import sys
-import shutil
+from __future__ import annotations
+
+import argparse
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
@@ -16,139 +22,174 @@ CORE_SKILLS = KIT_ROOT / "core" / "skills"
 CORE_TEMPLATES = KIT_ROOT / "core" / "templates"
 CORE_CONFIG = KIT_ROOT / "core" / "config"
 HERDR_TEMPLATES_DIR = Path.home() / ".config" / "herdr-core" / "templates"
+# Skills the kit used to ship; flagged on --update so the project can delete its old copies.
+RETIRED_SKILLS = {
+    "plan-first-development": "design-driven-development",
+    "ticket-driven-development": "design-driven-development",
+    "daily-standup": "status-update",
+    "module-code-review": "review-driven-optimization",
+}
+IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 
-def detect_stack(target_path: Path):
-    stack = {
-        "languages": [],
-        "frameworks": [],
-        "databases": [],
-        "testing": [],
-        "monorepo": False
-    }
-    
-    # Check package.json
-    pkg_json = target_path / "package.json"
+
+def detect_stack(target: Path) -> dict:
+    stack = {"languages": [], "frameworks": [], "databases": [], "testing": [],
+             "monorepo": False, "package_manager": None, "scripts": {}}
+    pkg_json = target / "package.json"
     if pkg_json.exists():
         stack["languages"].append("typescript/javascript")
         try:
-            with open(pkg_json) as f:
-                data = json.load(f)
-                deps = {**data.get("dependencies", {}), **data.get("devDependencies", {})}
-                if "next" in deps: stack["frameworks"].append("nextjs")
-                if "react" in deps: stack["frameworks"].append("react")
-                if "fastify" in deps: stack["frameworks"].append("fastify")
-                if "express" in deps: stack["frameworks"].append("express")
-                if "@nestjs/core" in deps: stack["frameworks"].append("nestjs")
-                if "drizzle-orm" in deps: stack["databases"].append("drizzle")
-                if "prisma" in deps or "@prisma/client" in deps: stack["databases"].append("prisma")
-                if "playwright" in deps or "@playwright/test" in deps: stack["testing"].append("playwright")
-                if "vitest" in deps: stack["testing"].append("vitest")
-                if "jest" in deps: stack["testing"].append("jest")
-                if "pnpm-workspace.yaml" in [p.name for p in target_path.iterdir()]:
-                    stack["monorepo"] = True
-        except Exception:
-            pass
-
-    # Check Python
-    if (target_path / "pyproject.toml").exists() or (target_path / "requirements.txt").exists():
+            data = json.loads(pkg_json.read_text())
+        except (OSError, ValueError):
+            data = {}
+        deps = {**data.get("dependencies", {}), **data.get("devDependencies", {})}
+        for dep, kind, name in [
+            ("next", "frameworks", "nextjs"), ("react", "frameworks", "react"),
+            ("fastify", "frameworks", "fastify"), ("express", "frameworks", "express"),
+            ("@nestjs/core", "frameworks", "nestjs"), ("drizzle-orm", "databases", "drizzle"),
+            ("prisma", "databases", "prisma"), ("@prisma/client", "databases", "prisma"),
+            ("@playwright/test", "testing", "playwright"), ("vitest", "testing", "vitest"),
+            ("jest", "testing", "jest"),
+        ]:
+            if dep in deps and name not in stack[kind]:
+                stack[kind].append(name)
+        stack["scripts"] = data.get("scripts", {})
+    for lock, pm in [("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lockb", "bun"),
+                     ("package-lock.json", "npm")]:
+        if (target / lock).exists():
+            stack["package_manager"] = pm
+            break
+    if stack["package_manager"] is None and pkg_json.exists():
+        stack["package_manager"] = "npm"
+    stack["monorepo"] = any((target / f).exists() for f in ("pnpm-workspace.yaml", "turbo.json", "nx.json", "lerna.json"))
+    if (target / "pyproject.toml").exists() or (target / "requirements.txt").exists():
         stack["languages"].append("python")
-        
-    # Check Go / Rust
-    if (target_path / "go.mod").exists(): stack["languages"].append("go")
-    if (target_path / "Cargo.toml").exists(): stack["languages"].append("rust")
-    
+    if (target / "go.mod").exists():
+        stack["languages"].append("go")
+    if (target / "Cargo.toml").exists():
+        stack["languages"].append("rust")
     return stack
 
-def install_herdr_templates():
+
+def detect_base_branch(target: Path) -> str | None:
+    try:
+        ref = subprocess.run(["git", "-C", str(target), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return ref.removeprefix("origin/") or None
+
+
+def project_facts(target: Path, stack: dict) -> dict:
+    pm = stack["package_manager"]
+    run = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn", "bun": "bun run"}.get(pm, "")
+    checks = [f"{run} {s}" for s in ("lint", "format:check", "typecheck", "test") if s in stack["scripts"]]
+    fill = "_fill in_"
+    return {
+        "{{BASE_BRANCH}}": detect_base_branch(target) or fill,
+        "{{PACKAGE_MANAGER}}": pm or fill,
+        "{{APPS}}": fill + " (monorepo)" if stack["monorepo"] else ".",
+        "{{CHECKS}}": " && ".join(checks) or fill,
+    }
+
+
+def install_tree(src: Path, dest: Path, update: bool) -> str:
+    if dest.is_symlink() or dest.is_file():
+        if not update:
+            return "kept"
+        dest.unlink()
+    elif dest.exists():
+        if not update:
+            return "kept"
+        shutil.rmtree(dest)
+    shutil.copytree(src, dest, ignore=IGNORE)
+    return "installed"
+
+
+def link_claude_skill(claude_skills: Path, name: str, update: bool) -> None:
+    link = claude_skills / name
+    target = Path("..") / ".." / ".agents" / "skills" / name
+    if link.is_symlink():
+        return
+    if link.exists():
+        if not update:
+            return  # an old real copy; --update converts it to a symlink
+        shutil.rmtree(link)
+    link.symlink_to(target, target_is_directory=True)
+
+
+def install_templates(update: bool) -> int:
     HERDR_TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
     count = 0
     for t in CORE_TEMPLATES.glob("*.md"):
         dest = HERDR_TEMPLATES_DIR / t.name
-        if not dest.exists():
+        if update or not dest.exists():
             shutil.copy2(t, dest)
             count += 1
     return count
 
-def bootstrap(target_dir: str):
-    target = Path(target_dir).resolve()
-    if not target.exists():
-        print(f"Error: Target directory '{target}' does not exist.")
-        sys.exit(1)
 
-    print(f"\n========================================================")
-    print(f"  agent-workspace-kit · Bootstrapping Project")
-    print(f"  Target: {target}")
-    print(f"========================================================\n")
+def bootstrap(target: Path, update: bool) -> None:
+    if not target.is_dir():
+        sys.exit(f"Error: target directory '{target}' does not exist.")
+    print(f"\nagent-workspace-kit → {target}{'  (update)' if update else ''}\n")
 
-    # 1. Detect Stack
     stack = detect_stack(target)
-    print(f"[1/5] Detected Stack:")
-    print(f"      Languages : {', '.join(stack['languages']) or 'Generic'}")
-    print(f"      Frameworks: {', '.join(stack['frameworks']) or 'None detected'}")
-    print(f"      Databases : {', '.join(stack['databases']) or 'None detected'}")
-    print(f"      Testing   : {', '.join(stack['testing']) or 'None detected'}")
-    print(f"      Monorepo  : {'Yes' if stack['monorepo'] else 'No'}")
+    print("[1/6] Stack")
+    for key in ("languages", "frameworks", "databases", "testing"):
+        print(f"      {key:<11}: {', '.join(stack[key]) or '-'}")
+    print(f"      {'monorepo':<11}: {'yes' if stack['monorepo'] else 'no'} · package manager: {stack['package_manager'] or '-'}")
 
-    # 2. Register Global Herdr Templates
-    new_templates = install_herdr_templates()
-    print(f"\n[2/5] Registered {new_templates} new Herdr templates in ~/.config/herdr-core/templates/")
+    print(f"[2/6] Herdr templates: {install_templates(update)} written to {HERDR_TEMPLATES_DIR}")
 
-    # 3. Create Project .agents and .claude directories
     agents_skills = target / ".agents" / "skills"
     claude_skills = target / ".claude" / "skills"
-    docs_dir = target / "docs"
-
     agents_skills.mkdir(parents=True, exist_ok=True)
     claude_skills.mkdir(parents=True, exist_ok=True)
-    docs_dir.mkdir(parents=True, exist_ok=True)
+    results = {"installed": 0, "kept": 0}
+    for skill in sorted(p for p in CORE_SKILLS.iterdir() if p.is_dir()):
+        results[install_tree(skill, agents_skills / skill.name, update)] += 1
+        link_claude_skill(claude_skills, skill.name, update)
+    print(f"[3/6] Skills: {results['installed']} installed, {results['kept']} already present "
+          f"(.agents/skills, symlinked from .claude/skills)")
+    if update:
+        for old, new in RETIRED_SKILLS.items():
+            if (agents_skills / old).exists() or (claude_skills / old).exists():
+                print(f"      retired: '{old}' is now part of '{new}'; delete .agents/skills/{old} and .claude/skills/{old}")
 
-    # 4. Copy Core Skills
-    copied_skills = 0
-    for s in CORE_SKILLS.iterdir():
-        if s.is_dir():
-            dest_agents = agents_skills / s.name
-            dest_claude = claude_skills / s.name
-            if not dest_agents.exists():
-                shutil.copytree(s, dest_agents)
-            if not dest_claude.exists():
-                shutil.copytree(s, dest_claude)
-            copied_skills += 1
+    roles = target / ".agents" / "roles.json"
+    state = "kept (project-owned)" if roles.exists() else "created"
+    if state == "created":
+        shutil.copy2(CORE_CONFIG / "roles.json", roles)
+    print(f"[4/6] Failover matrix: .agents/roles.json {state}")
 
-    print(f"[3/5] Installed {copied_skills} core skills into .agents/skills/ & .claude/skills/")
-
-    # 5. Install Roles Failover Matrix
-    roles_file = target / ".agents" / "roles.json"
-    if not roles_file.exists():
-        shutil.copy2(CORE_CONFIG / "roles.json", roles_file)
-        print(f"[4/5] Installed 3-engine failover matrix: .agents/roles.json")
-
-    # 6. Install Governance Instructions
-    for fname, tname in [
-        ("AGENTS.md", "AGENTS.md.template"),
-        ("CLAUDE.md", "CLAUDE.md.template"),
-        ("GEMINI.md", "GEMINI.md.template"),
-    ]:
+    facts = project_facts(target, stack)
+    for fname in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         dest = target / fname
-        if not dest.exists():
-            shutil.copy2(CORE_CONFIG / tname, dest)
-            print(f"      Created {fname}")
+        if dest.exists():
+            print(f"[5/6] {fname}: kept (project-owned)")
+            continue
+        text = (CORE_CONFIG / f"{fname}.template").read_text()
+        for key, value in facts.items():
+            text = text.replace(key, value)
+        dest.write_text(text)
+        print(f"[5/6] {fname}: created")
 
-    # 7. Install Skill Inventory
-    dest_inv = docs_dir / "SKILL_INVENTORY.md"
-    if not dest_inv.exists():
-        shutil.copy2(CORE_CONFIG / "SKILL_INVENTORY.md", dest_inv)
-        shutil.copy2(CORE_CONFIG / "SKILL_INVENTORY.md", target / ".agents" / "SKILL_INVENTORY.md")
-        print(f"[5/5] Created docs/SKILL_INVENTORY.md")
+    inventory = target / "docs" / "SKILL_INVENTORY.md"
+    inventory.parent.mkdir(exist_ok=True)
+    if inventory.exists():
+        print("[6/6] docs/SKILL_INVENTORY.md: kept (compare with the kit copy after --update)")
+    else:
+        shutil.copy2(CORE_CONFIG / "SKILL_INVENTORY.md", inventory)
+        print("[6/6] docs/SKILL_INVENTORY.md: created")
 
-    print(f"\n========================================================")
-    print(f"  Project Successfully Initialized with agent-workspace-kit!")
-    print(f"  - Trigger PM via:      hc run --name pm pm \"<task>\"")
-    print(f"  - In Claude Code run:  /pm \"<task>\"")
-    print(f"  - In Antigravity run:  /pm \"<task>\"")
-    print(f"========================================================\n")
+    print("\nNext: fill in the `_fill in_` Project facts in AGENTS.md (or run the agent-architect skill),")
+    print('then start with:  hc run --name pm pm "<task>"   or   /pm "<task>"\n')
+
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 bootstrap.py <path-to-project>")
-        sys.exit(1)
-    bootstrap(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("target")
+    parser.add_argument("--update", action="store_true", help="refresh kit skills and Herdr templates in place")
+    args = parser.parse_args()
+    bootstrap(Path(args.target).resolve(), args.update)

@@ -1,6 +1,6 @@
 ---
 name: jira-ticket
-description: Creates Jira tickets in the AcademyOS house format. Input is either a task/description in plain words (drafts a precise story, shows it, creates after approval) or story IDs / a range / an epic from docs/stories (e.g. "US-010 to US-012", "US-040,US-045", "EP-02"). Use when the user says "create jira ticket", "add to jira", "push stories US-x..y", "/jira-ticket".
+description: Creates Jira tickets in the house format (Description, Business Requirement, Fields, Expected Behaviour, Design, Source). Input is either a task/description in plain words (drafts a precise story, shows it, creates after approval) or story IDs / a range / an epic from docs/stories (e.g. "US-010 to US-012", "US-040,US-045", "EP-02"). Use when the user says "create jira ticket", "add to jira", "push stories US-x..y", "/jira-ticket".
 ---
 
 # Jira Ticket Creator
@@ -24,20 +24,20 @@ If unclear, ask one question.
 ## Mode A · Existing stories
 1. Expand ranges to exact IDs (`US-010 to US-012` → `US-010,US-011,US-012`). Only IDs that exist in the CSV count.
 2. Read `<role>-jira.keys.json`; drop IDs already created and say which (with their Jira keys).
-3. Show a short table: ID · title · priority · epic, and for UI stories ask for their Figma frame links (no Figma access → `/figma-setup` first); after import add them with `JIRA update AOS-xx --desc-file` (append a `Design:` line), and note that the parent epic is created too if missing.
-4. Ask: "Create these N tickets in AOS?" Wait for yes.
+3. Show a short table: ID · title · priority · epic, and for UI stories ask for their Figma frame links (no Figma access → `/figma-setup` first); after import add them with `JIRA update <KEY>-xx --desc-file` (append a `Design:` line), and note that the parent epic is created too if missing.
+4. Ask: "Create these N tickets in <KEY>?" Wait for yes.
 5. Run `JIRA import docs/stories/<role>-jira.csv --ids US-010,US-011` (or `--only EP-03` for a whole epic).
 6. Reply with the ID → Jira key table from the output.
 
 ## Mode B · New ticket from a task or description
 1. Read only what you need: grep `docs/01-requirements-understanding.md`, `docs/03-updated-requirements.md`, `docs/04-architecture.md` for the screen, fields, FR/BR/CR IDs related to the task. Never invent rules; anything not in the docs is tagged `(assumed)`.
 2. Split it: **one function per ticket** (list, add, edit, view, deactivate are separate). If the task covers several functions, propose several tickets.
-3. **UI ticket (a screen, form, dialog or visible change)?** Ask for the Figma frame link (right-click the frame → Copy link to selection; must contain `node-id=`). Figma access: MCP tools `mcp__figma__*` if available (ToolSearch "figma"), else `FIGMA check` (`FIGMA` = `python3 .claude/skills/figma-setup/scripts/figma.py`). Neither works → tell the user to run `/figma-setup` first and wait. Then open the link (`mcp__figma__get_screenshot`, or `FIGMA image "<link>" <scratchpad>/f.png` and Read it) to confirm it opens and matches the screen; mention the frame name in the draft. If there is no Figma frame for it, write `Design: none, reuse existing components of <similar screen>` (HTML prototype is the source of truth).
-4. Ask only what changes the ticket (max 3 questions in one message): type (Story / Task / Bug), priority (Highest / High / Medium / Low), parent epic key (e.g. AOS-1) if not obvious, role if not obvious.
+3. **UI ticket (a screen, form, dialog or visible change)?** Ask for the Figma frame link, then open it via the **Figma access check** in `figma-setup` to confirm it opens and matches the screen; mention the frame name in the draft. If there is no Figma frame for it, write `Design: none, reuse existing components of <similar screen>` (HTML prototype is the source of truth).
+4. Ask only what changes the ticket (max 3 questions in one message): type (Story / Task / Bug), priority (Highest / High / Medium / Low), parent epic key (e.g. <KEY>-1) if not obvious, role if not obvious.
 5. Draft each ticket in the house format below and show it.
-6. Ask: "Create this in AOS?" Wait for yes; apply any edits first.
+6. Ask: "Create this in <KEY>?" Wait for yes; apply any edits first.
 7. Write the description to a temp file in the scratchpad, then run
-   `JIRA create "<Title>" --type Story --priority High --parent AOS-1 --desc-file <file>`
+   `JIRA create "<Title>" --type Story --priority High --parent <KEY>-1 --desc-file <file>`
 8. Reply with the new key(s). If it came from a docs story ID, also say so.
 
 ### House format (description body)

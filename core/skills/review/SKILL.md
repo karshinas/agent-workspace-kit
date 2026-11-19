@@ -1,54 +1,32 @@
 ---
 name: review
-description: Review the actual diff on the current branch against origin/development. Checks correctness, regressions, security, migration safety, and test coverage. Independent review — read the diff fresh, do not assume the implementation was correct.
+description: Review the actual diff on the current branch against the base branch — correctness, regressions, security, migration safety, test coverage — and give a merge verdict. Independent review: read the diff fresh and don't assume the implementation is right. Use before a PR, after a worker finishes, or when asked "review my branch". For a whole module audit use `review-driven-optimization`.
 ---
 
-# Code review
+# Review the branch
 
 ## 1. Get the diff
 
 ```bash
-cd <frontend|backend>
-git diff origin/development...HEAD --stat
-git diff origin/development...HEAD
+git fetch origin
+git diff origin/<base-branch>...HEAD --stat
+git diff origin/<base-branch>...HEAD
 ```
 
-Read every changed file in full before forming any opinion.
+`<base-branch>` comes from `AGENTS.md` → Project facts. Read every changed file in full before you form an opinion.
 
-## 2. Review checklist
+## 2. Review
 
-**Correctness**
-- Does the code do what the task asked?
-- Are edge cases handled (empty lists, missing IDs, concurrent requests)?
-- Are all callers of changed functions updated?
+Apply the five axes of `code-review-and-quality` (correctness, readability, architecture, security, performance). Also check these, which diffs miss most often:
 
-**Regressions**
-- Do any changed API shapes break existing callers?
-- Are removed or renamed exports still imported elsewhere?
-- Do changed DB queries still respect RLS (`withTenantContext`)?
-
-**Security**
-- Is user-supplied input validated at the boundary (Zod schema on routes)?
-- Are tenant IDs verified against a membership check, not just trusted?
-- Are any secrets, tokens, or PII logged or returned in responses?
-- Are file paths or shell commands constructed from user input? (must not be)
-
-**Migration safety**
-- Does the migration have a rollback path (or is it destructive)?
-- Would it lock a table under production load? (adding NOT NULL without a default on a large table, for example)
-- Is the migration number unique vs `origin/development`? (run `check-migrations` if not already done)
-
-**Test coverage**
-- Does new non-trivial logic have a test?
-- Do existing tests still pass (`pnpm test`)?
-
-**Frontend specifics**
-- Are loading and error states handled in the UI?
-- Are forms validated client-side (Zod + React Hook Form) and server-side?
-- Does the design match `/fcm/designs/`?
+- **Callers:** every caller of a changed function, export or API shape is updated; removed exports aren't imported anywhere (grep).
+- **Boundaries:** user input is validated at the route/handler; tenant/org scoping is enforced, not trusted; no secrets, tokens or PII in logs or responses; no shell commands or paths built from user input.
+- **Migrations:** a rollback path exists (or the change is flagged as destructive); no table lock under load (e.g. `NOT NULL` without a default on a big table); numbering is unique against the base branch (run `check-migrations`).
+- **Tests:** new non-trivial logic has a test; the project's test command passes.
+- **UI:** loading, empty and error states exist; forms validate on the client and the server; the screens match the design reference.
 
 ## 3. Report
 
-List findings as: **[severity] file:line — description**. Severity: `critical` / `major` / `minor` / `nit`.
+One line per finding: **[critical|major|minor|nit] file:line — problem → fix**.
 
-State clearly: **safe to merge** or **needs changes** with the blocker.
+End with: **safe to merge** or **needs changes: <blockers>**.

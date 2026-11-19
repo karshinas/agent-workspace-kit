@@ -1,119 +1,89 @@
-# FCM Skill Inventory & Agent Routing Directory
+# Skill Inventory
 
-> **Agent Instruction:** This document is the single source of truth for **all `SKILL.md` files throughout the entire project**. Any agent (PM, Tech Lead, Developer, Reviewer, QA) should consult this document to determine which skill to invoke, what context is required, and what deliverables to produce.
+> **Agents:** match every task here before starting. Pick the **lightest** skill that fully does the job. Project values (base branch, check commands, URLs, Jira key) live in `AGENTS.md` → Project facts, never in skills.
 
----
+## Quick routing
 
-## Architecture at a Glance
+| The ask | Skill |
+|---|---|
+| Vague ask, unclear intent | `interview-me` (then route again) |
+| Raw idea, needs shaping | `idea-refine` |
+| New project docs / PRD / Figma / HTML to understand | `intake-analyzer` → `gap-analyzer` → `architecture-advisor` |
+| Write user stories / push them to Jira | `user-stories` → `jira-ticket` |
+| Small fix or feature, one agent, one session | `implement` |
+| Feature across layers or sessions, with a team | `design-driven-development` |
+| Work on a Jira ticket | `jira-work` (then `jira-test` after merge) |
+| Review my branch before a PR | `review` |
+| Audit / clean up / optimize a whole module | `review-driven-optimization` |
+| Map every file of a module | `module-codebase-inventory` |
+| Check a running screen against the design | `verify-ui` |
+| Create or sync a branch | `sync-branch` (+ `check-migrations` if migrations changed) |
+| Daily status / standup / branch summary | `status-update` |
+| Set up a repo, Jira, Figma or this kit | `repo-setup`, `jira-setup`, `figma-setup`, `agent-architect` |
+| Something is broken | `debugging-and-error-recovery` |
 
-Our repository organizes skills into 4 distinct layers:
+## Tier 0 · Product & pre-code
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ TIER 0: Pre-Code & Product Strategy (Workspace Root)                   │
-│ Transform raw ideas, PRDs, and Figma designs into actionable specs     │
-├────────────────────────────────────────────────────────────────────────┤
-│ TIER 1: Herdr Multi-Agent Orchestration (Workspace Root)               │
-│ Autonomous multi-agent development, code audits, and branch lifecycles │
-├────────────────────────────────────────────────────────────────────────┤
-│ TIER 2: Specialized Repo Implementation (frontend/ & backend/)         │
-│ Framework-specific development: Next.js 16/React 19 & Fastify/Drizzle  │
-├────────────────────────────────────────────────────────────────────────┤
-│ TIER 3: Universal Engineering Craftsmanship (/fcm/agent-skills)        │
-│ Industry-standard quality gates: TDD, simplification, security, perf   │
-└────────────────────────────────────────────────────────────────────────┘
-```
+| Skill | Job | Output |
+|---|---|---|
+| `pm` | Entry point: propose skill + procedure, wait for approval, run it or dispatch the Tech Lead | Proposal, milestone reports |
+| `intake-analyzer` | Stage 1: understand raw input (PDF, DOCX, Figma, HTML) | `docs/01-project-overview.html`, `01-requirements-understanding.md`, `project-context.md` |
+| `gap-analyzer` | Stage 2: missing flows, states, edge cases, as "what happens if…" scenarios | `docs/02-gap-analysis.html` + `.md` |
+| `architecture-advisor` | Stage 3: score candidate stacks against drivers, pick one, write ADRs | `docs/04-architecture.html` + `.md` |
+| `user-stories` | One-function stories in the house format | `docs/stories/<role>-jira.csv` + `.md` |
+| `jira-ticket` | Create Jira tickets from stories or plain words | Jira keys |
+| `jira-setup` · `figma-setup` · `repo-setup` | Guided connection/setup (tokens never in chat) | Working CLI / clone |
+| `agent-architect` | Install or `--update` this kit in a repo, fill Project facts, write Tier 2 skills | `.agents/`, `AGENTS.md`, Tier 2 skills |
 
----
+## Tier 1 · Orchestration & lifecycle
 
-## Complete Skills Directory Across the Entire Project
+| Skill | Job | Output |
+|---|---|---|
+| `herdr-protocol` | **Shared rules** for every multi-agent skill: dispatch, briefs, handoffs, failover, resume, `PROGRESS.md` | — |
+| `design-driven-development` | Team feature workflow: plan as tickets → approval → build/review/QA per ticket → convergence → PR | `docs/task-plans/<task>/` |
+| `jira-work` | Jira ticket end to end, with Jira status kept in step | Branch, local commits, report → PR + comment |
+| `jira-test` | Regression tests per Expected Behaviour line; Done or Bug tickets | `e2e/regression/<KEY>-*.spec.ts` |
+| `implement` | Single-agent change: rules → design → inspect → plan → build → checks → log | Diff + run-log entry |
+| `review` | Branch diff vs. the base branch → merge verdict | Findings + verdict |
+| `review-driven-optimization` | Module audit (4 pillars) → approval → behaviour-preserving refactor | `docs/reviews/<module>/` |
+| `module-codebase-inventory` | Every file of a module, by name + import tracing | `00-inventory.md` |
+| `verify-ui` | Design match, journeys, real vs. mock data, network → QA report | `qa-<ticket>.md` + screenshots |
+| `sync-branch` · `check-migrations` | Safe branch create/sync; migration numbering vs. base | Clean branch / verdict |
+| `status-update` | Standup or branch summary from git | Slack-ready update |
 
-### Tier 0: Pre-Code & Product Strategy (Root: `.claude/skills/` & `.agents/skills/`)
+## Tier 2 · Project stack skills
 
-| Skill | Primary Job | Triggers / When to Use | Output Artifacts |
-| :--- | :--- | :--- | :--- |
-| **`pm`** | Chief coordinator & advisor | Default entry point ("Propose, Align, Execute"), auto-selects skills or routes attached ones | Strategy proposal, Herdr dispatches, milestone summaries |
-| **`intake-analyzer`** | Stage 1 Product Intake | Raw requirement doc, PDF, client brief, unstructured notes, Figma links | `docs/01-intake-overview.html` (interactive dashboard) & `.md` |
-| **`gap-analyzer`** | Stage 2 Gap & Edge Case Detection | Missing error states, empty tables, payment failures, permission traps | `docs/02-gap-analysis.html` (story scenarios: "what happens if...") & `.md` |
-| **`architecture-advisor`** | Stage 3 System Architecture | Tech stack scoring, database selection, scaling trade-offs, ADRs | `docs/03-architecture-recommendation.html`, Mermaid charts, ADR logs |
-| **`user-stories`** | Story Decomposition | Splitting features into atomic, testable single-function user stories | `docs/stories/<role>-jira.csv` and markdown story files |
-| **`jira-setup`** | Jira Configuration | Connecting Jira Cloud credentials and testing connection | Verified Jira connection config |
-| **`jira-ticket`** | Jira Issue Creation | Pushing user stories to Jira Cloud, linking dependencies | Live Jira ticket keys (e.g. `FCM-101`) |
-| **`figma-setup`** | Figma Token Export | Exporting Figma frame PNGs, inspecting node trees & design tokens | `.ai/work/<KEY>/design/*.png` and JSON metadata |
-| **`repo-setup`** | Repo Bootstrapping | Cloning, setting up SSH keys, installing dependencies | Initialized workspace environment |
-| **`agent-architect`** | Project Agent Scaffolder | Bootstrapping new projects with full 4-tier skills, Herdr templates & failover roles | Complete `.agents/`, `.claude/`, and `SKILL_INVENTORY.md` setup |
+Written per project by `agent-architect` from the real code; they live only in the project. Typical: `<stack>-rules` (invariants and traps) and `<stack>-new-module` (ordered steps for adding a module). List them here:
 
----
+| Skill | Job |
+|---|---|
+| _add yours_ | |
 
-### Tier 1: Herdr Multi-Agent Orchestration (Root: `.claude/skills/` & `.agents/skills/`)
+## Tier 3 · Engineering craftsmanship
 
-| Skill | Primary Job | Triggers / When to Use | Output Artifacts |
-| :--- | :--- | :--- | :--- |
-| **`design-driven-development`** | Core Multi-Agent Workflow | Full-stack feature building with Herdr team (`tech-lead` ➔ `dev` ➔ `reviewer` ➔ `qa`) | `docs/task-plans/<task>/`, `/fcm/log/development/PROGRESS.md`, PR |
-| **`jira-work`** | Herdr Ticket Execution | Working a Jira ticket key (`/jira-work FCM-12`) via Herdr background workers | Branch `<KEY>-<short>`, `.ai/work/<KEY>-report.md`, PR, Jira update |
-| **`jira-test`** | Regression Suite Runner | Testing merged Jira tickets against Expected Behaviour lines with Playwright | `apps/admin/e2e/regression/<KEY>.spec.ts`, ticket moved to `Done` |
-| **`module-codebase-inventory`** | Domain Scanning | Mapping all routes, child components, hooks, APIs, and schemas in a domain | Inventory table of routes, modals, hooks, and schemas |
-| **`module-code-review`** | Domain Quality Audit | 5-axis code audit (correctness, rulebook, performance, maintainability, tests) | Prioritized audit plan with file-by-file findings |
-| **`review-driven-optimization`** | Multi-Agent Refactoring | Codebase audit + anti-bloat refactoring dispatched via Herdr reviewers | `docs/reviews/<module>-review.md` and refactoring PRs |
-| **`check-migrations`** | Migration Verification | Adding or altering backend Drizzle schemas, checking SQL idempotency | Migration verification report & safe migration SQL |
-| **`sync-branch`** | Git Hygiene & Rebase | Syncing feature branches with `origin/development` safely | Clean rebased branch ready for PR |
-| **`verify-ui`** | Visual Layout Verification | Checking live running frontend against prototype screenshots | UI diff report & comparison screenshots |
-| **`plan-first-development`** | Plan-Driven Execution | Breaking complex tasks into discrete phases before touching code | Phased implementation plan |
-| **`ticket-driven-development`** | Ticket-Based Execution | Executing structured vertical task tickets | Atomic commits with refs |
-| **`daily-standup`** & **`status-update`** | Progress Summaries | Generating daily summaries, work logs, blockers, and milestone updates | Work log entry in `/fcm/log/` |
-
----
-
-### Tier 2: Specialized Repo Implementation
-
-#### Backend (`backend/.claude/skills/`)
-
-| Skill | Primary Job | Triggers / When to Use | Output Artifacts |
-| :--- | :--- | :--- | :--- |
-| **`backend-rules`** | Architecture & Traps Guide | Writing or reviewing Drizzle queries, RLS policies, Fastify routes, auth hooks | Rulebook compliance, error-free queries |
-| **`new-module`** | 8-Step Backend Pipeline | Adding new Fastify endpoints, database tables, seeds, permissions, tests | Complete backend module (*Table ➔ Migration ➔ Routes ➔ Tests*) |
-| **`run-backend`** | Microservices Runner | Starting, curling, and smoke-testing company (:9001), mobile (:9002), admin (:9003) | Live running Fastify services & OTP test sessions |
-
-#### Frontend (`frontend/.claude/skills/`)
-
-| Skill | Primary Job | Triggers / When to Use | Output Artifacts |
-| :--- | :--- | :--- | :--- |
-| **`ui-components`** | Design System & Styling | Creating or restyling components, modals, dialogs with Tailwind v4 & shadcn | Semantic, accessible UI components matching tokens |
-| **`data-and-forms`** | Frontend-to-Backend Wiring | Building list views, forms with Zod + React Hook Form, `useTableQuery` | Bound React screens with mutations, toasts, translations `t()` |
-| **`react-best-practices`** | React 19 Performance | Optimizing slow components, eliminating unnecessary re-renders, derived state | Lean, high-performance React 19 components |
-| **`next-best-practices`** | Next.js 16 Static Export Rules | Adding routes, handling `output: 'export'`, query params `?id=`, Suspense | Hydration-safe Next 16 static export pages |
-| **`run-frontend`** | Portal Runner & Playwright | Launching company (:5600) or admin (:5601) portals and capturing screenshots | Running Next portals & Playwright test screenshots |
-
----
-
-### Tier 3: Universal Engineering Craftsmanship (`/fcm/agent-skills/skills/`)
-
-*Addy Osmani's 28 production-grade engineering skills:*
-
-| Skill | Primary Purpose | When to Apply |
-| :--- | :--- | :--- |
-| **`interview-me`** | Intent Extraction | Under-specified asks; asks 1 question at a time with hypothesis & confidence |
-| **`spec-driven-development`** | Spec-First Engineering | Writing clear PRD specifications before building code |
-| **`test-driven-development`** | Red-Green-Refactor | Writing tests first, minimal passing code, refactoring safely (Beyoncé Rule) |
-| **`code-simplification`** | Anti-Bloat Refactoring | Removing cyclomatic complexity, excessive indirection, and dead abstractions |
-| **`code-review-and-quality`** | 5-Axis Code Audit | Evaluating correctness, security, performance, maintainability, and test health |
-| **`security-and-hardening`** | Threat Modeling & Defense | Auth, RLS isolation, sanitization, secrets handling, OWASP checks |
-| **`performance-optimization`** | Bottleneck Elimination | Profiling slow queries, memory leaks, bundle sizes, render waterfalls |
-| **`api-and-interface-design`** | Contract Design | REST/Fastify schemas, backwards compatibility, Hyrum's Law |
-| **`browser-testing-with-devtools`** | Visual Browser Testing | Live DOM inspection, accessibility, console errors, network latency |
-| **`ci-cd-and-automation`** | Pipeline Configuration | GitHub Actions, test automation, branch protection rules |
-| **`constraint-driven-development`**| Quality Invariants | Establishing non-negotiable architectural boundaries and invariant checks |
-| **`context-engineering`** | Token & Prompt Efficiency | Keeping context windows clean, passing file paths instead of massive dumps |
-| **`debugging-and-error-recovery`** | Systematic Root Cause | Diagnosing crashes, silent failures, and tracing stack errors |
-| **`deprecation-and-migration`** | Safe Code Retirement | Treating old code as a liability, version deprecation, migration scripts |
-| **`documentation-and-adrs`** | Architecture Decisions | Writing durable Architectural Decision Records (ADRs) |
-| **`doubt-driven-development`** | Adversarial Stress-Testing | Stress-testing a plan for edge cases before writing implementation code |
-| **`frontend-ui-engineering`** | UI Craftsmanship | Accessible, responsive, responsive web components and state flows |
-| **`git-workflow-and-versioning`** | Trunk-Based Git Hygiene | Atomic commits, Conventional Commits, clean linear histories |
-| **`idea-refine`** | Creative Brainstorming | Exploring multiple structural variations for an early-stage concept |
-| **`incremental-implementation`** | Thin Vertical Slices | Shipping working increments under 100 lines at a time |
-| **`observability-and-instrumentation`**| Metrics & Logging | Structured JSON logging, tracing, health checks, error alerts |
-| **`planning-and-task-breakdown`** | Atomic Task Decomposition | Splitting a major epic into small, verifiable, dependency-ordered tasks |
-| **`shipping-and-launch`** | Release Gates | Pre-flight checklists, canary releases, zero-downtime deployment gates |
-| **`source-driven-development`** | Codebase Truth Discovery | Reading actual code and database schema before making architectural claims |
-| **`using-agent-skills`** | Meta-Guidance | How coding agents discover, load, and chain skills effectively |
+| Skill | Use when |
+|---|---|
+| `using-agent-skills` | Starting a session: core operating behaviours and how skills chain |
+| `spec-driven-development` | No spec exists yet for a new project or feature |
+| `planning-and-task-breakdown` | Turning a spec into ordered, sized tasks |
+| `incremental-implementation` | Building in thin, verifiable slices |
+| `test-driven-development` | Any logic, bug fix or behaviour change (red → green → refactor) |
+| `code-review-and-quality` | The five-axis review used by `review` and reviewers |
+| `code-simplification` | Making working code clearer without changing behaviour |
+| `debugging-and-error-recovery` | Failing tests, broken builds, unexpected behaviour |
+| `doubt-driven-development` | Cross-examining a non-trivial decision with a fresh-context reviewer |
+| `constraint-driven-development` | Writing the project's quality bar down as a contract |
+| `context-engineering` | Setting up or repairing agent context and rules files |
+| `source-driven-development` | Checking an approach against official docs before building |
+| `api-and-interface-design` | Designing APIs, module boundaries, public interfaces |
+| `frontend-ui-engineering` | Accessible, responsive production UI |
+| `browser-testing-with-devtools` | Inspecting DOM, console, network and performance in a real browser |
+| `security-and-hardening` | Input handling, auth, secrets, OWASP checks |
+| `performance-optimization` | Measured performance work on frontend, backend or DB |
+| `observability-and-instrumentation` | Logging, metrics, tracing, alerts |
+| `git-workflow-and-versioning` | Commits, branching, conflicts, worktrees |
+| `ci-cd-and-automation` | Pipelines and quality gates |
+| `deprecation-and-migration` | Retiring systems and migrating users |
+| `documentation-and-adrs` | ADRs and lasting docs |
+| `shipping-and-launch` | Pre-launch checklists, staged rollout, rollback |
+| `interview-me` · `idea-refine` | Pin down intent · shape a raw idea |

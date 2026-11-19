@@ -1,55 +1,37 @@
 ---
 name: sync-branch
-description: Safely sync the current feature branch with origin/development. Inspects dirty trees and existing branches first, preserves uncommitted work, stops on conflicts needing a decision.
+description: Safely creates or syncs a feature branch with the base branch (from AGENTS.md Project facts). Inspects the dirty tree first, preserves uncommitted work, merges, stops on conflicts that need a product/schema decision, and runs checks. Never pushes. Use for "sync with <base>", "update my branch", "start a branch for <task>".
 ---
 
-# Sync branch with origin/development
+# Sync branch
 
-## 1. Check state
+`<base>` = base branch from `AGENTS.md` → Project facts. Run in each repo/app the task touches.
 
-```bash
-cd <frontend|backend>
-git status
-git log --oneline origin/development..HEAD   # commits ahead
-git log --oneline HEAD..origin/development   # commits behind
-```
-
-If uncommitted work exists: `git stash -u` before continuing. Note the stash ref.
-
-## 2. Fetch
+## 1. State
 
 ```bash
-git fetch origin development
+git status --short
+git fetch origin <base>
+git log --oneline origin/<base>..HEAD   # ahead
+git log --oneline HEAD..origin/<base>   # behind
 ```
 
-## 3. Merge
+Dirty tree → `git stash push -u -m "sync-<branch>"` and note the stash ref.
 
-This project uses **merge commits** when syncing feature branches with `development` (squash merges happen only on main via PRs, which the human controls):
+## 2. New branch, or sync
 
-```bash
-git merge origin/development
-```
+- **New task:** `git checkout -b feature/<task> origin/<base>` (if `feature/<task>` already exists, ask before reusing or resetting it).
+- **Sync:** `git merge origin/<base>`. Use merge, not rebase, on a branch that's already pushed, unless the team says otherwise.
 
-**Stop and report if:**
-- There are migration conflicts (two branches added migrations with the same number)
-- The conflict involves a schema change, API shape, or auth config
-- You cannot resolve the conflict with certainty about the correct outcome
+**Stop and report, don't resolve**, when:
+- two branches added migrations with the same number (`check-migrations`),
+- the conflict touches a schema, an API shape or auth config,
+- you can't be certain which side is correct.
 
-These require a product, schema, or architecture decision — do not guess.
+## 3. After a clean merge
 
-## 4. After clean merge
+`git stash pop` if you stashed (a conflict on pop → stop and report). Run the project's check commands.
 
-Pop stash if you stashed: `git stash pop`
+## 4. Report
 
-Run the relevant checks to confirm nothing broke:
-- Frontend: `pnpm lint && pnpm typecheck`
-- Backend: `pnpm lint && pnpm typecheck && pnpm test`
-
-## 5. Report
-
-Tell the human:
-- Whether the merge was clean or had conflicts (and how they were resolved)
-- Whether the branch was already pushed remotely (they handle any push)
-- Check results
-
-**Never force push yourself. Never push to development or main.**
+Clean or conflicted (and how it was resolved) · whether the branch is already pushed · check results. **Never push, never force-push, never push to `<base>` or `main`.**
