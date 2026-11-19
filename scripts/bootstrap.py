@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """agent-workspace-kit bootstrapper.
 
-Usage: python3 bootstrap.py <target> [--update] [--skip jira,figma,ui]
+Usage: agentkit [target=.] [--update] [--skip jira,figma,ui]
+       (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
 Installs kit skills into <target>/.agents/skills (with .claude/skills symlinks), the
 roles.json failover matrix, Herdr templates, governance files and the skill inventory,
@@ -224,7 +225,7 @@ def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("target")
+    parser.add_argument("target", nargs="?", default=".", help="project or workspace folder (default: current)")
     parser.add_argument("--update", action="store_true", help="refresh kit skills and Herdr templates in place")
     parser.add_argument("--skip", default="", help="comma list of optional groups: " + ",".join(SKIP_GROUPS))
     args = parser.parse_args()

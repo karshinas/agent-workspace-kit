@@ -52,9 +52,13 @@ Engine chains per role (e.g. `claude → agy → codex`) live in `core/config/ro
 git clone <this-repo> ~/agent-workspace-kit
 export AGENT_WORKSPACE_KIT=~/agent-workspace-kit
 
-python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/workspace          # install (repo, or folder with frontend/ backend/ …)
-python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/workspace --skip jira,figma   # leave out unused skill groups
-python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/workspace --update # pull kit improvements later
+ln -s "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" ~/.local/bin/agentkit   # once: adds the `agentkit` command
+
+cd /path/to/workspace          # a repo, or a folder with frontend/ backend/ …
+agentkit                       # install into the current folder
+agentkit --skip jira,figma     # leave out unused skill groups
+agentkit --update              # pull kit improvements later
+agentkit /other/project        # or pass a path
 ```
 
 The bootstrapper:
