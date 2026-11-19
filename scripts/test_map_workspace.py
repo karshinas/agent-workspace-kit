@@ -116,4 +116,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert '"button"' not in committed, "UI building blocks are not feature modules"
     assert '"/api/v1/staff/${id}"' in committed, "path constants resolve inside template calls"
 
+    write(ws, {"docs/codebase-map.config.json": {"exclude": ["infra"], "ignore_repos": ["frontend"]}})
+    notes = run(ws, "--install-hooks").stdout
+    assert "frontend: ignored (ignore_repos); removed codebase-map from 3 hook(s)" in notes, notes
+    assert ">>> codebase-map" not in (ws / "frontend/.git/hooks/pre-commit").read_text()
+    m = json.loads((ws / "docs/codebase-map.json").read_text())
+    assert "infra" not in m["folders"] and "frontend" not in m["apps"], "excluded paths and ignored repos are not mapped"
+
 print("codebase-map self-check: OK")

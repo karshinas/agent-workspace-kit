@@ -72,7 +72,7 @@ The bootstrapper:
 
 Files the project owns are never overwritten. `--update` refreshes only kit skills and templates, and names retired skills you can delete.
 
-Then, in any session: `@agent-architect: finish setting up this repo`. It reviews the map with you, fills in the remaining Project facts and writes per-app Tier 2 skills from real code examples. When the map later flags **Needs review**, run `agent-architect --refresh`. Start work with `hc run --name pm pm "<task>"` or `/pm "<task>"`.
+Then, in any session: `@agent-architect: finish setting up this repo`. It reviews the map with you, fills in the remaining Project facts and writes per-app Tier 2 skills from real code examples. When the map later flags **Needs review**, run `agent-architect --refresh`. Start work with `hc run --name pm pm "<task>"` (in terminal) or `/pm "<task>"` (inside agent chat).
 
 ## Repository structure
 

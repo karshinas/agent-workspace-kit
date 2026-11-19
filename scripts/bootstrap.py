@@ -243,7 +243,9 @@ def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
         print("[7/7] docs/SKILL_INVENTORY.md: created")
 
     print("\nNext: fill in the `_fill in_` Project facts in AGENTS.md (or run the agent-architect skill),")
-    print('then start with:  hc run --name pm pm "<task>"   or   /pm "<task>"\n')
+    print("then start with:")
+    print('  Terminal   :  hc run --name pm pm "<task>"')
+    print('  Agent chat :  /pm "<task>"\n')
 
 
 if __name__ == "__main__":

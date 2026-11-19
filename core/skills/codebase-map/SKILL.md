@@ -25,6 +25,7 @@ The scanner does the facts (deterministic, no timestamps, so commits only change
 | One module's files by layer (page → component → hook → API client → backend route → schema → test) and which backend route serves each endpoint | `MAP --module <name>` (plural, kebab or camelCase all work) |
 | Is the map current? (run at the start of every task; if stale, tell the user and run `MAP`) | `MAP --check` (exit 1 = stale; it lists the stale files) |
 | Rename, merge or drop modules | edit `docs/codebase-map.config.json` (`{"aliases": {"old": "module"}, "ignore": ["name"]}`), then `MAP` |
+| Leave out stray copies, vendored clones, generated folders | same file: `"exclude": ["path", …]` (not mapped) and `"ignore_repos": [".", "path"]` (git repos to neither read nor hook; `.` = the workspace root). Then `MAP --install-hooks`, which also removes old hooks from those repos |
 | Refresh by hand | `MAP` |
 | Install the refresh hooks (each teammate, once per clone) | `MAP --install-hooks` |
 | Mark "Needs review" handled | `MAP --ack` |

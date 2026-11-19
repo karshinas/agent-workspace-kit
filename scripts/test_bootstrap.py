@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     out = run(api, home, "--skip", "jira")
     assert not (api / ".agents" / "skills" / "verify-ui").exists(), "UI skills auto-skipped without a frontend"
     assert not (api / ".agents" / "skills" / "jira-work").exists(), "--skip jira"
-    assert (api / ".agents" / "skills" / "codebase-map").exists() and "not a git repo" in out
+    assert (api / ".agents" / "skills" / "codebase-map").exists() and "no project git repo" in out
 
     skill = proj / ".agents" / "skills" / "review" / "SKILL.md"
     skill.write_text("local edit")

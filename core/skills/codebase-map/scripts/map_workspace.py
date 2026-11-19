@@ -99,8 +99,16 @@ def extract_calls(text: str) -> set[str]:
             and url_segments(c) and url_segments(c)[0] != "*" and re.search(r"[a-z]", c)}
 
 
-def list_files(root: Path) -> list[str]:
-    files, repos = set(), find_repos(root)
+def rel_path(root: Path, p: Path) -> str:
+    return p.relative_to(root).as_posix() if p != root else "."
+
+
+def project_repos(root: Path, cfg: dict) -> list[Path]:
+    return [r for r in find_repos(root) if rel_path(root, r) not in cfg["ignore_repos"]]
+
+
+def list_files(root: Path, cfg: dict) -> list[str]:
+    files, repos = set(), project_repos(root, cfg)
     for repo in repos:
         out = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                              capture_output=True, text=True)
@@ -113,9 +121,10 @@ def list_files(root: Path) -> list[str]:
     if root not in repos:
         for dirpath, dirnames, filenames in os.walk(root):
             d = Path(dirpath)
-            dirnames[:] = [n for n in dirnames if n not in SKIP_DIRS and not (d / n / ".git").exists()]
+            dirnames[:] = [n for n in dirnames if n not in SKIP_DIRS and (d / n) not in repos]
             files.update((d / n).relative_to(root).as_posix() for n in filenames)
-    return sorted(f for f in files if not skipped(f))
+    excluded = tuple(cfg["exclude"])
+    return sorted(f for f in files if not skipped(f) and not any(f == e or f.startswith(e + "/") for e in excluded))
 
 
 def read(root: Path, rel: str) -> str:
@@ -266,19 +275,22 @@ def route_matches(call: str, route_path: str) -> int:
 def load_config(root: Path) -> dict:
     p = root / CONFIG
     if not p.exists():
-        return {"aliases": {}, "ignore": []}
+        return {"aliases": {}, "ignore": [], "exclude": [], "ignore_repos": []}
     try:
         cfg = json.loads(p.read_text())
         aliases, ignore = cfg.get("aliases", {}), cfg.get("ignore", [])
-        assert isinstance(aliases, dict) and isinstance(ignore, list)
+        exclude, ignore_repos = cfg.get("exclude", []), cfg.get("ignore_repos", [])
+        assert isinstance(aliases, dict) and all(isinstance(x, list) for x in (ignore, exclude, ignore_repos))
     except (ValueError, AssertionError, AttributeError):
-        sys.exit(f"{CONFIG}: expected {{\"aliases\": {{\"name\": \"module\"}}, \"ignore\": [\"name\"]}}")
+        sys.exit(f"{CONFIG}: expected {{\"aliases\": {{\"name\": \"module\"}}, \"ignore\": [\"name\"], "
+                 f"\"exclude\": [\"path\"], \"ignore_repos\": [\"path or .\"]}}")
     return {"aliases": {module_key(k) or k: module_key(v) or v for k, v in aliases.items()},
-            "ignore": [module_key(i) or i for i in ignore]}
+            "ignore": [module_key(i) or i for i in ignore],
+            "exclude": [e.strip("/") for e in exclude], "ignore_repos": [r.strip("/") or "." for r in ignore_repos]}
 
 
 def scan(root: Path, cfg: dict) -> dict:
-    files = list_files(root)
+    files = list_files(root, cfg)
     manifest_dirs = sorted({str(Path(f).parent).replace("\\", "/") for f in files if Path(f).name in MANIFESTS})
     app_dirs = [d for d in manifest_dirs if not any(p in SKIP_DIRS for p in d.split("/"))]
     by_app = defaultdict(list)
@@ -704,12 +716,20 @@ def module_report(m: dict, name: str) -> str:
 HOOK_START, HOOK_END = "# >>> codebase-map >>>", "# <<< codebase-map <<<"
 
 
-def install_hooks(root: Path) -> list[str]:
+def install_hooks(root: Path, cfg: dict) -> list[str]:
     script = Path(__file__).resolve()
     notes = []
-    repos = find_repos(root)
+    for repo in set(find_repos(root)) - set(project_repos(root, cfg)):
+        removed = 0
+        for name in ("pre-commit", "post-merge", "post-checkout"):
+            hook = repo / ".git" / "hooks" / name
+            if hook.is_file() and HOOK_START in (text := hook.read_text()):
+                hook.write_text(re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S))
+                removed += 1
+        notes.append(f"{repo}: ignored (ignore_repos)" + (f"; removed codebase-map from {removed} hook(s)" if removed else ""))
+    repos = project_repos(root, cfg)
     if root not in repos:
-        notes.append(f"{root} is not a git repo: the map is refreshed but can only be committed if you `git init` the workspace root.")
+        notes.append(f"{root} has no project git repo of its own: the map is refreshed locally; to commit it, `git init` a workspace repo there.")
     for repo in repos:
         hooks_path = subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
         git_dir = repo / ".git"
@@ -746,7 +766,7 @@ def main() -> int:
     root = Path(a.workspace).resolve()
 
     if a.install_hooks:
-        for n in install_hooks(root):
+        for n in install_hooks(root, load_config(root)):
             print(n)
     m, outputs = build(root)
     if a.module:
