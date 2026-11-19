@@ -56,6 +56,7 @@ ln -s "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" ~/.local/bin/agentkit   # once
 
 cd /path/to/workspace          # a repo, or a folder with frontend/ backend/ …
 agentkit                       # install into the current folder
+agentkit --configure           # interactively select preferred engines & models per role
 agentkit --skip jira,figma     # leave out unused skill groups
 agentkit --update              # pull kit improvements later
 agentkit /other/project        # or pass a path

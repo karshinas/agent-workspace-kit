@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -166,13 +167,130 @@ def frontmatter_problem(skill: Path) -> str | None:
     return None
 
 
-def install_templates(update: bool) -> int:
-    HERDR_TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
+def available_engines(roles: dict) -> set[str]:
+    """Return configured engines whose CLI binary can be found on PATH."""
+    return {name for name, config in roles.get("engines", {}).items()
+            if config.get("bin") and shutil.which(config["bin"])}
+
+
+def template_command(role: str, roles: dict, installed: set[str]) -> str | None:
+    """Build a Herdr command for a role using its first available engine."""
+    role_config = roles.get("roles", {}).get(role)
+    if not role_config:
+        return None
+    chain = role_config.get("chain", [])
+    # If no supported CLI is installed, retain a usable template command by
+    # falling back to the first configured engine in the role's chain.
+    choice = next((item for item in chain if item.get("engine") in installed), None)
+    if choice is None and chain:
+        choice = chain[0]
+    if choice is None:
+        return None
+    engine_name = choice.get("engine")
+    engine = roles.get("engines", {}).get(engine_name, {})
+    binary = engine.get("bin")
+    if not binary:
+        return None
+    command = [binary, *engine.get("base_flags", [])]
+    model = choice.get("model")
+    if model and engine.get("model_flag"):
+        command.extend([engine["model_flag"], model])
+    effort = role_config.get("effort")
+    if effort and engine.get("effort_flag"):
+        command.extend([engine["effort_flag"], effort])
+    return shlex.join(command)
+
+
+def resolve_roles_summary(roles: dict, installed: set[str]) -> list[str]:
+    """Format human-readable role engine, model, and effort resolution lines."""
+    lines = []
+    for role, cfg in roles.get("roles", {}).items():
+        chain = cfg.get("chain", [])
+        if not chain:
+            continue
+        choice = next((c for c in chain if c.get("engine") in installed), None) or chain[0]
+        is_fb = choice != chain[0]
+        engine_name = choice.get("engine", "-")
+        model_name = choice.get("model", "-")
+        effort = cfg.get("effort", "-")
+        orig = chain[0].get("engine", "-")
+        fb = f" [fallback from {orig}]" if is_fb else ""
+        lines.append(f"{role:<15} → {engine_name} ({model_name} · effort: {effort}){fb}")
+    return lines
+
+
+def configure_roles(roles: dict, input_fn=input, print_fn=print) -> dict:
+    """Interactively choose each role's preferred engine and model."""
+    engines = roles.get("engines", {})
+    if not engines:
+        print_fn("      No engines are configured; keeping roles.json unchanged.")
+        return roles
+
+    engine_names = list(engines)
+    for role, config in roles.get("roles", {}).items():
+        chain = config.get("chain", [])
+        if not chain:
+            continue
+        current_engine = chain[0].get("engine")
+        default_engine = current_engine if current_engine in engines else engine_names[0]
+        print_fn(f"\nConfigure {role} (current: {current_engine or '-'} / {chain[0].get('model', '-')})")
+        for index, name in enumerate(engine_names, 1):
+            print_fn(f"  {index}. {name} ({engines[name].get('bin', 'no CLI')})")
+        raw_engine = input_fn(f"Engine [{engine_names.index(default_engine) + 1}]: ").strip()
+        selected_engine = default_engine
+        if raw_engine:
+            try:
+                selected_engine = engine_names[int(raw_engine) - 1]
+            except (ValueError, IndexError):
+                if raw_engine in engines:
+                    selected_engine = raw_engine
+                else:
+                    print_fn(f"  Unknown engine; keeping {default_engine}.")
+
+        models = list(dict.fromkeys(
+            item.get("model") for role_config in roles.get("roles", {}).values()
+            for item in role_config.get("chain", [])
+            if item.get("engine") == selected_engine and item.get("model")
+        ))
+        existing = next((item.get("model") for item in chain if item.get("engine") == selected_engine), None)
+        default_model = existing or (models[0] if models else "")
+        if models:
+            print_fn("  Models: " + ", ".join(f"{i}. {model}" for i, model in enumerate(models, 1)))
+        prompt = f"Model [{default_model}]: " if default_model else "Model: "
+        raw_model = input_fn(prompt).strip()
+        selected_model = default_model
+        if raw_model:
+            try:
+                selected_model = models[int(raw_model) - 1]
+            except (ValueError, IndexError):
+                selected_model = raw_model
+
+        remaining = [item for item in chain if item.get("engine") != selected_engine]
+        config["chain"] = [{"engine": selected_engine, "model": selected_model}, *remaining]
+    return roles
+
+
+def install_templates(update: bool, roles: dict | None = None) -> int:
+    try:
+        HERDR_TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"      WARNING: could not write templates to {HERDR_TEMPLATES_DIR}: {e}")
+        return 0
+    if roles is None:
+        try:
+            roles = json.loads((CORE_CONFIG / "roles.json").read_text())
+        except (OSError, ValueError):
+            roles = {}
+    installed = available_engines(roles)
     count = 0
     for t in CORE_TEMPLATES.glob("*.md"):
         dest = HERDR_TEMPLATES_DIR / t.name
         if update or not dest.exists():
-            shutil.copy2(t, dest)
+            content = t.read_text()
+            command = template_command(t.stem, roles, installed)
+            if command:
+                content = re.sub(r"(?m)^command:.*$", f"command: {command}", content, count=1)
+            dest.write_text(content)
             count += 1
     return count
 
@@ -193,7 +311,7 @@ def configure_claude_permissions(claude_dir: Path) -> None:
     settings_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
+def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = False) -> None:
     if not target.is_dir():
         sys.exit(f"Error: target directory '{target}' does not exist.")
     print(f"\nagent-workspace-kit → {target}{'  (update)' if update else ''}\n")
@@ -204,7 +322,33 @@ def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
         print(f"      {key:<11}: {', '.join(stack[key]) or '-'}")
     print(f"      {'monorepo':<11}: {'yes' if stack['monorepo'] else 'no'} · package manager: {stack['package_manager'] or '-'}")
 
-    print(f"[2/7] Herdr templates: {install_templates(update)} written to {HERDR_TEMPLATES_DIR}")
+    roles_path = target / ".agents" / "roles.json"
+    roles_source = ".agents/roles.json" if roles_path.exists() else "core/config/roles.json"
+    try:
+        template_roles = json.loads(roles_path.read_text()) if roles_path.exists() else json.loads((CORE_CONFIG / "roles.json").read_text())
+    except (OSError, ValueError):
+        template_roles = {}
+    if not configure and sys.stdin.isatty() and not update and not roles_path.exists():
+        try:
+            ans = input("Configure preferred CLI engines & models per role? [y/N]: ").strip().lower()
+            if ans in ("y", "yes"):
+                configure = True
+        except (EOFError, KeyboardInterrupt):
+            pass
+
+    if configure:
+        template_roles = configure_roles(template_roles)
+        roles_path.parent.mkdir(parents=True, exist_ok=True)
+        roles_path.write_text(json.dumps(template_roles, indent=2) + "\n")
+        roles_source = ".agents/roles.json (configured)"
+    installed = available_engines(template_roles)
+    count = install_templates(update, template_roles)
+    print(f"[2/7] Engines & Herdr templates (from {roles_source})")
+    print(f"      detected on PATH : {', '.join(sorted(installed)) or 'none'}")
+    print("      role resolution  :")
+    for line in resolve_roles_summary(template_roles, installed):
+        print(f"        {line}")
+    print(f"      templates        : {count} written to {HERDR_TEMPLATES_DIR}")
 
     agents_skills = target / ".agents" / "skills"
     claude_skills = target / ".claude" / "skills"
@@ -280,9 +424,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("target", nargs="?", default=".", help="project or workspace folder (default: current)")
     parser.add_argument("--update", action="store_true", help="refresh kit skills and Herdr templates in place")
+    parser.add_argument("--configure", action="store_true", help="interactively choose preferred engine and model for each role")
     parser.add_argument("--skip", default="", help="comma list of optional groups: " + ",".join(SKIP_GROUPS))
     args = parser.parse_args()
     skip = {g for g in args.skip.split(",") if g}
     if skip - SKIP_GROUPS.keys():
         parser.error(f"unknown --skip group(s): {', '.join(sorted(skip - SKIP_GROUPS.keys()))}")
-    bootstrap(Path(args.target).resolve(), args.update, skip)
+    bootstrap(Path(args.target).resolve(), args.update, skip, args.configure)
