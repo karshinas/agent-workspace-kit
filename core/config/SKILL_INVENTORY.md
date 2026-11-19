@@ -15,7 +15,8 @@
 | Work on a Jira ticket | `jira-work` (then `jira-test` after merge) |
 | Review my branch before a PR | `review` |
 | Audit / clean up / optimize a whole module | `review-driven-optimization` |
-| Map every file of a module | `module-codebase-inventory` |
+| Where is X / what files make up a module | `codebase-map` (`--module <name>`) |
+| Map every file of a module, imports traced | `module-codebase-inventory` |
 | Check a running screen against the design | `verify-ui` |
 | Create or sync a branch | `sync-branch` (+ `check-migrations` if migrations changed) |
 | Daily status / standup / branch summary | `status-update` |
@@ -33,7 +34,7 @@
 | `user-stories` | One-function stories in the house format | `docs/stories/<role>-jira.csv` + `.md` |
 | `jira-ticket` | Create Jira tickets from stories or plain words | Jira keys |
 | `jira-setup` · `figma-setup` · `repo-setup` | Guided connection/setup (tokens never in chat) | Working CLI / clone |
-| `agent-architect` | Install or `--update` this kit in a repo, fill Project facts, write Tier 2 skills | `.agents/`, `AGENTS.md`, Tier 2 skills |
+| `agent-architect` | Install or `--update` this kit, fill Project facts + Ownership, write per-app Tier 2 skills, `--refresh` on map changes | `.agents/`, `AGENTS.md`, Tier 2 skills |
 
 ## Tier 1 · Orchestration & lifecycle
 
@@ -46,6 +47,7 @@
 | `implement` | Single-agent change: rules → design → inspect → plan → build → checks → log | Diff + run-log entry |
 | `review` | Branch diff vs. the base branch → merge verdict | Findings + verdict |
 | `review-driven-optimization` | Module audit (4 pillars) → approval → behaviour-preserving refactor | `docs/reviews/<module>/` |
+| `codebase-map` | Workspace map: apps, modules, UI → API → DB links; hooks keep it fresh | `docs/codebase-map.{md,json,html}` |
 | `module-codebase-inventory` | Every file of a module, by name + import tracing | `00-inventory.md` |
 | `verify-ui` | Design match, journeys, real vs. mock data, network → QA report | `qa-<ticket>.md` + screenshots |
 | `sync-branch` · `check-migrations` | Safe branch create/sync; migration numbering vs. base | Clean branch / verdict |
@@ -53,7 +55,7 @@
 
 ## Tier 2 · Project stack skills
 
-Written per project by `agent-architect` from the real code; they live only in the project. Typical: `<stack>-rules` (invariants and traps) and `<stack>-new-module` (ordered steps for adding a module). List them here:
+Written per project by `agent-architect` from the real code; they live only in the project. Typical, per app: `<app>-rules` (invariants and traps) and `<app>-new-module` (ordered steps for adding a module). List them here:
 
 | Skill | Job |
 |---|---|

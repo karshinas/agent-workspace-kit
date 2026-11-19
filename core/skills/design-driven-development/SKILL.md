@@ -85,6 +85,7 @@ Context getting full? Finish the current ticket's run-log entry and stop. The ne
 2. Run the full check commands in every app.
 3. Spawn `qa` for end-to-end: real backend (no mocks), every endpoint returns the expected status and shape, data persists, zero console/network errors. Output: `e2e-verification.md` + `live-e2e-<flow>.png`.
 4. Final validation: every worker that ran has a handoff; no unresolved `partial`/`blocked`; every verified finding cites evidence; inferred findings are labelled.
+   - If `docs/codebase-map.md` shows **Needs review**, run the `agent-architect` refresh (Step R), which updates the affected Tier 2 skills and runs `--ack`.
 5. ⛔ PM shows the user design vs. live screenshots and the check results, and waits for **"Approved"**.
 
 ## Step 6 · Ship (only after sign-off)

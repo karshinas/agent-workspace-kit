@@ -1,36 +1,72 @@
 ---
 name: agent-architect
-description: Installs or upgrades the agent-workspace-kit in a target repository — runs the bootstrapper (skills, roles.json failover, Herdr templates, AGENTS.md/CLAUDE.md/GEMINI.md, SKILL_INVENTORY.md), fills in the AGENTS.md Project facts, and writes the project's Tier 2 stack skills (<stack>-rules, <stack>-new-module). Use when bootstrapping a new project, bringing the agent workflow into an existing repo, or upgrading a project to the latest kit skills.
+description: Installs or upgrades the agent-workspace-kit in a project workspace (one repo, or a folder holding frontend/, backend/ and other repos). It runs the bootstrapper (skills, roles.json failover, Herdr templates, AGENTS.md/CLAUDE.md/GEMINI.md, SKILL_INVENTORY.md, the codebase map and its git hooks), fills in the AGENTS.md Project facts and Ownership, and writes the per-app Tier 2 skills (<app>-rules, <app>-new-module) from real code. `--refresh` updates those skills when the codebase map flags shape changes. Use when bootstrapping a project, bringing the agent workflow into an existing repo, upgrading the kit, or when the map shows "Needs review".
 ---
 
 # Agent Architect
 
-Kit root: `$AGENT_WORKSPACE_KIT` (default `~/agent-workspace-kit`). If it's not there, ask where the kit is cloned.
+Kit root: `$AGENT_WORKSPACE_KIT` (default `~/agent-workspace-kit`). If it's not there, ask where the kit is cloned. `MAP` = `python3 .agents/skills/codebase-map/scripts/map_workspace.py .` (see the `codebase-map` skill).
+
+## Step 0 · Ask (one message, before installing)
+
+- Is Jira used? Is Figma used? → anything unused goes into `--skip jira,figma`. UI skills are skipped automatically when there is no frontend.
+- Design reference, local URLs and a **local seed** test login (never a real account).
+- Is the workspace root a git repo? If not, offer `git init` so the map and `AGENTS.md` can be committed; otherwise the map stays local.
 
 ## Step 1 · Bootstrap
 
 ```bash
-python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <target>            # first install
-python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <target> --update   # refresh kit skills + templates
+python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> [--skip jira,figma]   # first install
+python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --update              # refresh kit skills + templates
 ```
 
-It copies the kit skills to `<target>/.agents/skills/` (symlinked from `.claude/skills/`), installs `.agents/roles.json`, registers the Herdr templates, creates `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `docs/SKILL_INVENTORY.md` if they're missing, and pre-fills the detectable Project facts. It never overwrites the project's own files or Tier 2 skills.
+It:
+- installs the skills, roles and templates;
+- writes `docs/codebase-map.{md,json,html}`;
+- installs the refresh hooks in every repo;
+- creates the governance files if they are missing, pre-filling the Project facts, the apps and the Ownership table from the map.
 
-## Step 2 · Complete the Project facts
+It never overwrites the project's own files or Tier 2 skills.
 
-Open `<target>/AGENTS.md` → **Project facts** and replace every `{{…}}` and `_fill in_` with facts from the repo (README, `package.json` scripts, CI config, `docker-compose.yml`, migration folders, seed files). Unknown → ask the user; never guess URLs or credentials. Test logins must be local seed accounts only, never real ones.
+## Step 2 · Review the map, complete the facts
 
-## Step 3 · Write the Tier 2 stack skills
+1. Read `docs/codebase-map.md`. Sanity-check it with the user:
+   - app kinds right?
+   - duplicated-package **Warnings** (which copy is live?)
+   - unmatched API calls (real gaps vs. external or catch-all)
+2. In `AGENTS.md`, fill every `{{…}}` and `_fill in_`:
+   - Project facts, from the Step 0 answers, the README, CI config, `docker-compose.yml` and seed files;
+   - Ownership: adjust the owners, and remove dead copies.
 
-Read the real code (two or three existing modules end to end) and write, in `<target>/.agents/skills/`:
+   If something is unknown, ask the user. Never guess URLs or credentials.
 
-1. **`<stack>-rules`** (e.g. `fastify-drizzle-rules`, `nextjs-rules`): architecture, invariants, and the silent traps. Each rule cites a real file as its example.
-2. **`<stack>-new-module`**: the project's own ordered steps for adding a module (e.g. permission → table → migration → routes → client → screen → tests), with the exact commands.
+## Step 3 · Write the Tier 2 skills (one pair per real app)
 
-Keep each under ~150 lines. Then add both to the Tier 2 section of `docs/SKILL_INVENTORY.md`.
+For each frontend/backend app (and each DB package) in the map, pick its two or three richest modules (`MAP --module <name>`) and read them end to end. Then write these in `<workspace>/.agents/skills/`:
+
+1. **`<app>-rules`** (e.g. `admin-web-rules`, `api-rules`): the architecture, the invariants and the silent traps. Each rule cites a real file as its example.
+2. **`<app>-new-module`**: the project's own ordered steps for adding a module across layers, e.g. permission → table → migration → route → API client → page → tests. Give the exact paths, following the map's layout, and the exact commands, taken from the app's `commands`.
+
+Keep each under ~150 lines. Add `.claude/skills/<name>` symlinks (`ln -s ../../.agents/skills/<name>`) and list them in the Tier 2 section of `docs/SKILL_INVENTORY.md`. Then run `MAP --ack`.
+
+## Step R · `--refresh` (when the map shows Needs review)
+
+1. Read the **Needs review** items in `docs/codebase-map.md`.
+2. Handle each kind:
+   - **New app:** Step 3 for it, plus an Ownership row.
+   - **New module or route group:** check that `<app>-new-module` still describes how it was built. If it doesn't, update the skill, citing the new files.
+   - **New migration folder or changed kind:** update `<app>-rules` and the Project facts.
+   - **Removed app or module:** delete stale rules, rows and examples.
+3. `MAP --ack`, then report what changed.
 
 ## Step 4 · Verify and report
 
-- `python3 -m json.tool <target>/.agents/roles.json >/dev/null` and check that the engine binaries exist (`command -v claude agy codex hc`).
-- `ls -l <target>/.claude/skills | head` shows symlinks; no `{{` placeholders are left in `AGENTS.md`.
-- Report: stack summary, skills installed, Tier 2 skills written, facts still unknown, and how to start (`hc run --name pm pm "<task>"` or `/pm "<task>"`).
+- `python3 -m json.tool .agents/roles.json >/dev/null`; `command -v claude agy codex hc`.
+- `ls -l .claude/skills | head` shows symlinks; no `{{` is left in `AGENTS.md`; `MAP --check` exits 0.
+- Report:
+  - apps found and the Tier 2 skills written;
+  - skipped skill groups;
+  - facts still unknown;
+  - where the visual map is (`docs/codebase-map.html`);
+  - how teammates enable the hooks (`MAP --install-hooks`, once per clone);
+  - how to start (`hc run --name pm pm "<task>"` or `/pm "<task>"`).

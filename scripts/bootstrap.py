@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """agent-workspace-kit bootstrapper.
 
-Usage: python3 bootstrap.py <target> [--update]
+Usage: python3 bootstrap.py <target> [--update] [--skip jira,figma,ui]
 
 Installs kit skills into <target>/.agents/skills (with .claude/skills symlinks), the
-roles.json failover matrix, Herdr templates, governance files and the skill inventory.
+roles.json failover matrix, Herdr templates, governance files and the skill inventory,
+then maps the workspace (docs/codebase-map.*) and installs the git hooks that keep the map fresh.
 Project-owned files are never overwritten; --update refreshes kit skills and templates only.
 """
 
@@ -30,6 +31,13 @@ RETIRED_SKILLS = {
     "module-code-review": "review-driven-optimization",
 }
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
+# Optional skill groups; "ui" is skipped automatically when the map finds no frontend.
+SKIP_GROUPS = {
+    "jira": {"jira-setup", "jira-ticket", "jira-work", "jira-test"},
+    "figma": {"figma-setup"},
+    "ui": {"verify-ui", "frontend-ui-engineering", "browser-testing-with-devtools"},
+}
+MAPPER = Path(".agents/skills/codebase-map/scripts/map_workspace.py")
 
 
 def detect_stack(target: Path) -> dict:
@@ -80,17 +88,36 @@ def detect_base_branch(target: Path) -> str | None:
     return ref.removeprefix("origin/") or None
 
 
-def project_facts(target: Path, stack: dict) -> dict:
+OWNER = {"frontend": "frontend developer", "backend": "backend developer",
+         "library": "shared: run every consumer's checks"}
+
+
+def project_facts(target: Path, stack: dict, apps: dict) -> dict:
     pm = stack["package_manager"]
     run = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn", "bun": "bun run"}.get(pm, "")
     checks = [f"{run} {s}" for s in ("lint", "format:check", "typecheck", "test") if s in stack["scripts"]]
     fill = "_fill in_"
+    real = {d: a for d, a in apps.items() if a["kind"] != "workspace"}
+    rows = [f"| `{d}/` | {a['kind']} | {', '.join(a['stack']) or '-'} | {OWNER[a['kind']]} |" for d, a in real.items()]
     return {
         "{{BASE_BRANCH}}": detect_base_branch(target) or fill,
         "{{PACKAGE_MANAGER}}": pm or fill,
-        "{{APPS}}": fill + " (monorepo)" if stack["monorepo"] else ".",
+        "{{APPS}}": ", ".join(f"{d} ({a['kind']})" for d, a in real.items()) or ".",
         "{{CHECKS}}": " && ".join(checks) or fill,
+        "{{OWNERSHIP}}": "\n".join(rows) or "| `./` | - | - | developer |",
     }
+
+
+def map_workspace(target: Path) -> dict:
+    """Write docs/codebase-map.* and install the refresh hooks; returns the apps found."""
+    out = subprocess.run([sys.executable, str(target / MAPPER), str(target), "--install-hooks"],
+                         capture_output=True, text=True)
+    for line in (out.stdout + out.stderr).strip().splitlines():
+        print(f"      {line}")
+    try:
+        return json.loads((target / "docs" / "codebase-map.json").read_text())["apps"]
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def install_tree(src: Path, dest: Path, update: bool) -> str:
@@ -129,29 +156,37 @@ def install_templates(update: bool) -> int:
     return count
 
 
-def bootstrap(target: Path, update: bool) -> None:
+def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
     if not target.is_dir():
         sys.exit(f"Error: target directory '{target}' does not exist.")
     print(f"\nagent-workspace-kit → {target}{'  (update)' if update else ''}\n")
 
     stack = detect_stack(target)
-    print("[1/6] Stack")
+    print("[1/7] Stack")
     for key in ("languages", "frameworks", "databases", "testing"):
         print(f"      {key:<11}: {', '.join(stack[key]) or '-'}")
     print(f"      {'monorepo':<11}: {'yes' if stack['monorepo'] else 'no'} · package manager: {stack['package_manager'] or '-'}")
 
-    print(f"[2/6] Herdr templates: {install_templates(update)} written to {HERDR_TEMPLATES_DIR}")
+    print(f"[2/7] Herdr templates: {install_templates(update)} written to {HERDR_TEMPLATES_DIR}")
 
     agents_skills = target / ".agents" / "skills"
     claude_skills = target / ".claude" / "skills"
     agents_skills.mkdir(parents=True, exist_ok=True)
     claude_skills.mkdir(parents=True, exist_ok=True)
+    install_tree(CORE_SKILLS / "codebase-map", agents_skills / "codebase-map", update)
+    print("[3/7] Codebase map")
+    apps = map_workspace(target)
+    if not any(a["kind"] == "frontend" for a in apps.values()):
+        skip = skip | {"ui"}
+    skipped = set().union(*(SKIP_GROUPS[g] for g in skip))
+
     results = {"installed": 0, "kept": 0}
-    for skill in sorted(p for p in CORE_SKILLS.iterdir() if p.is_dir()):
+    for skill in sorted(p for p in CORE_SKILLS.iterdir() if p.is_dir() and p.name not in skipped):
         results[install_tree(skill, agents_skills / skill.name, update)] += 1
         link_claude_skill(claude_skills, skill.name, update)
-    print(f"[3/6] Skills: {results['installed']} installed, {results['kept']} already present "
-          f"(.agents/skills, symlinked from .claude/skills)")
+    print(f"[4/7] Skills: {results['installed']} installed, {results['kept']} already present "
+          f"(.agents/skills, symlinked from .claude/skills)"
+          + (f"; skipped {', '.join(sorted(skip))}: {', '.join(sorted(skipped))}" if skipped else ""))
     if update:
         for old, new in RETIRED_SKILLS.items():
             if (agents_skills / old).exists() or (claude_skills / old).exists():
@@ -161,27 +196,27 @@ def bootstrap(target: Path, update: bool) -> None:
     state = "kept (project-owned)" if roles.exists() else "created"
     if state == "created":
         shutil.copy2(CORE_CONFIG / "roles.json", roles)
-    print(f"[4/6] Failover matrix: .agents/roles.json {state}")
+    print(f"[5/7] Failover matrix: .agents/roles.json {state}")
 
-    facts = project_facts(target, stack)
+    facts = project_facts(target, stack, apps)
     for fname in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         dest = target / fname
         if dest.exists():
-            print(f"[5/6] {fname}: kept (project-owned)")
+            print(f"[6/7] {fname}: kept (project-owned)")
             continue
         text = (CORE_CONFIG / f"{fname}.template").read_text()
         for key, value in facts.items():
             text = text.replace(key, value)
         dest.write_text(text)
-        print(f"[5/6] {fname}: created")
+        print(f"[6/7] {fname}: created")
 
     inventory = target / "docs" / "SKILL_INVENTORY.md"
     inventory.parent.mkdir(exist_ok=True)
     if inventory.exists():
-        print("[6/6] docs/SKILL_INVENTORY.md: kept (compare with the kit copy after --update)")
+        print("[7/7] docs/SKILL_INVENTORY.md: kept (compare with the kit copy after --update)")
     else:
         shutil.copy2(CORE_CONFIG / "SKILL_INVENTORY.md", inventory)
-        print("[6/6] docs/SKILL_INVENTORY.md: created")
+        print("[7/7] docs/SKILL_INVENTORY.md: created")
 
     print("\nNext: fill in the `_fill in_` Project facts in AGENTS.md (or run the agent-architect skill),")
     print('then start with:  hc run --name pm pm "<task>"   or   /pm "<task>"\n')
@@ -191,5 +226,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("target")
     parser.add_argument("--update", action="store_true", help="refresh kit skills and Herdr templates in place")
+    parser.add_argument("--skip", default="", help="comma list of optional groups: " + ",".join(SKIP_GROUPS))
     args = parser.parse_args()
-    bootstrap(Path(args.target).resolve(), args.update)
+    skip = {g for g in args.skip.split(",") if g}
+    if skip - SKIP_GROUPS.keys():
+        parser.error(f"unknown --skip group(s): {', '.join(sorted(skip - SKIP_GROUPS.keys()))}")
+    bootstrap(Path(args.target).resolve(), args.update, skip)

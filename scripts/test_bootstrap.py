@@ -41,6 +41,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert link.is_symlink() and (link / "SKILL.md").exists(), ".claude/skills symlinks resolve"
     assert not list(proj.rglob("__pycache__")), "no pycache copied"
     assert (home / ".config" / "herdr-core" / "templates" / "pm.md").exists(), "herdr templates"
+    assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
+    assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
+    assert "| `./` | frontend | nextjs |" in agents_md, "Ownership from the map"
+    assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
+
+    api = tmp / "api"  # backend-only, not a git repo
+    (api / "src" / "routes").mkdir(parents=True)
+    (api / "package.json").write_text(json.dumps({"dependencies": {"fastify": "5"}}))
+    out = run(api, home, "--skip", "jira")
+    assert not (api / ".agents" / "skills" / "verify-ui").exists(), "UI skills auto-skipped without a frontend"
+    assert not (api / ".agents" / "skills" / "jira-work").exists(), "--skip jira"
+    assert (api / ".agents" / "skills" / "codebase-map").exists() and "not a git repo" in out
 
     skill = proj / ".agents" / "skills" / "review" / "SKILL.md"
     skill.write_text("local edit")

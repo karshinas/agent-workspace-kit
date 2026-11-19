@@ -27,10 +27,10 @@ Workers have no access to your conversation. Every brief states:
 1. **Workspace:** `docs/task-plans/<task>/` and which files in it to read.
 2. **Task:** the exact checklist (paste the ticket's "What to do").
 3. **Inputs:** prior handoff files it depends on.
-4. **Code pointers:** relevant source paths + line numbers.
+4. **Code pointers:** relevant source paths + line numbers. Start from `map_workspace.py . --module <name>` (the `codebase-map` skill).
 5. **Output:** its handoff path, `docs/task-plans/<task>/handoff-<worker>.md`.
 6. **Done when:** the acceptance criteria.
-7. **Scope:** the only files/dirs it may touch; what it must not touch.
+7. **Scope:** the only files/dirs it may touch (from `AGENTS.md` → Ownership); what it must not touch.
 
 Also tell it: *print `DONE: <sub-task>` after each sub-task, and report with `hc send $HC_TERMINAL_ID "<worker>: <status>"`.*
 

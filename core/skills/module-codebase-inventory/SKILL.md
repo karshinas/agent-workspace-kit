@@ -7,7 +7,13 @@ description: Maps every file that belongs to a functional module or submodule (e
 
 Goal: a complete list of files for `<module>` (or `<module>/<sub>`) so that no child component, hook or backend route gets missed. Read the layout from the repo, not from assumptions.
 
-## 1. Learn the layout (once per repo)
+## 1. Start from the codebase map
+
+```bash
+python3 .agents/skills/codebase-map/scripts/map_workspace.py . --module <module>
+```
+
+This gives the files grouped by layer, plus each endpoint and the backend route that serves it. Treat it as the seed list, then use steps 2–3 to find what name matching misses: children with other names, shared hooks, services. With no map, learn the layout yourself:
 
 ```bash
 git ls-files | sed 's|/[^/]*$||' | sort -u | head -80   # folder structure

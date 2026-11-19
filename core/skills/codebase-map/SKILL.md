@@ -1,0 +1,49 @@
+---
+name: codebase-map
+description: The workspace map every agent reads before searching code. docs/codebase-map.md (apps, layout, modules, UI → API → DB links), .json (full index) and .html (Mermaid diagrams for people), written by a deterministic standard-library scanner and kept fresh by git hooks. Use to find a module's files (pages, components, API clients, backend routes, schemas) without grepping, to give workers code pointers, to check map staleness, or after "map the codebase", "where is X", "refresh the map".
+---
+
+# Codebase Map
+
+The scanner does the facts (deterministic, no timestamps, so commits only change when the code's shape does). Judgment (rules, new-module recipes) lives in the Tier 2 skills that `agent-architect` writes from this map.
+
+`MAP` = `python3 .agents/skills/codebase-map/scripts/map_workspace.py .` (run it from the workspace root).
+
+## Files
+
+| File | For | What's in it |
+|---|---|---|
+| `docs/codebase-map.md` | agents (read first, ~150 lines) | Needs review · Apps (kind, stack, commands) · links · layout · modules · API links matched/unmatched · migrations + schemas |
+| `docs/codebase-map.json` | agents and scripts | Everything: per-app pages, every backend route (method, path, file), every frontend call → the route file serving it, modules, `needs_review` |
+| `docs/codebase-map.html` | people | App graph + a UI → API → DB flowchart per main module. Open in a browser |
+
+## Use
+
+| Need | Command |
+|---|---|
+| One module's files by layer (page → component → hook → API client → backend route → schema → test) and which backend route serves each endpoint | `MAP --module <name>` (plural, kebab or camelCase all work) |
+| Is the map current? | `MAP --check` (exit 1 = stale; it lists the stale files) |
+| Refresh by hand | `MAP` |
+| Install the refresh hooks (each teammate, once per clone) | `MAP --install-hooks` |
+| Mark "Needs review" handled | `MAP --ack` |
+
+What it covers: every git repo up to 3 levels deep (tracked and untracked but not ignored files, i.e. the current code), plus loose folders. An app is any dir with `package.json`, `pyproject.toml`, `requirements.txt` or `go.mod`. Its kind (frontend, backend, library, workspace) comes from the dependencies. JS/TS, Python (FastAPI, Flask, Django) and Go routes are detected.
+
+## Reading it right
+
+- **Unmatched call** = the frontend calls an endpoint no scanned route serves. Possible causes: the endpoint is missing (a real gap, flag it), an external API, a catch-all handler (e.g. an auth library), or a mock. Check before trusting it either way.
+- Routes registered under a prefix are matched by their path suffix, so `/api` prefixes don't matter. A route made only of params (e.g. `/:id`) is attributed to its file's folder name.
+- Modules are names that appear in feature folders (`components/<x>`, `routes/<x>`, `app/<x>`, …) and in at least one page, API call, route or schema. UI building blocks (button, dialog) don't count.
+- Warnings name duplicated packages (e.g. a copy of an app at two paths). Ask which copy is live before editing.
+
+## Staying fresh
+
+- `pre-commit` regenerates the map and stages it, so it lands in the same commit as the code. This only happens when the map lives in that repo; sub-repos just refresh their local copy.
+- `post-merge` / `post-checkout` regenerate it after pulls and branch switches.
+- When the shape changes (new app, module, route group or migration folder), the change is appended to **Needs review**. The owner of the Tier 2 skills (`agent-architect --refresh`, or the convergence step of `design-driven-development`) updates the affected `<app>-rules` / `<app>-new-module` skills, then runs `MAP --ack`.
+- If a repo uses `core.hooksPath` (e.g. husky), `--install-hooks` doesn't touch it. It prints the line to add to your hook files instead.
+
+## Rules
+
+- Never edit the map files by hand; rerun `MAP`.
+- In a worker brief, item 4 (code pointers) comes from `MAP --module`, and item 7 (scope) comes from `AGENTS.md` → Ownership.

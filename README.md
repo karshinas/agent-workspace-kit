@@ -18,7 +18,7 @@ Install it into any repository to give coding agents senior-level discipline, a 
 │ pm · design-driven-development · jira-work · review · herdr-protocol   │
 ├────────────────────────────────────────────────────────────────────────┤
 │ TIER 2: Project stack skills (written per project by agent-architect)  │
-│ <stack>-rules · <stack>-new-module                                     │
+│ <app>-rules · <app>-new-module (from the codebase map)                 │
 ├────────────────────────────────────────────────────────────────────────┤
 │ TIER 3: Engineering craftsmanship                                      │
 │ TDD · simplification · review · security · performance · debugging    │
@@ -29,6 +29,7 @@ Install it into any repository to give coding agents senior-level discipline, a 
 
 - **One source per fact.** Project values (base branch, check commands, apps, design reference, local URLs, Jira key) live only in the target's `AGENTS.md` → **Project facts**. Skills never hardcode them.
 - **One protocol.** Dispatch, briefs, handoffs, failover, resume and `PROGRESS.md` are defined once in `herdr-protocol`; workflow skills reference it.
+- **Map before search.** One setup run maps the whole workspace (`docs/codebase-map.md` for agents, `.html` with diagrams for people). Git hooks keep it current, and shape changes are flagged for skill refresh.
 - **The disk is the memory.** Every task lives in `docs/task-plans/<task>/` (`PROGRESS.md` is the live board), so any engine can resume any task.
 
 ## Roles (Herdr templates)
@@ -51,33 +52,36 @@ Engine chains per role (e.g. `claude → agy → codex`) live in `core/config/ro
 git clone <this-repo> ~/agent-workspace-kit
 export AGENT_WORKSPACE_KIT=~/agent-workspace-kit
 
-python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/project            # install
-python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/project --update   # pull kit improvements later
+python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/workspace          # install (repo, or folder with frontend/ backend/ …)
+python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/workspace --skip jira,figma   # leave out unused skill groups
+python3 $AGENT_WORKSPACE_KIT/scripts/bootstrap.py /path/to/workspace --update # pull kit improvements later
 ```
 
 The bootstrapper:
 1. Detects the stack and package manager.
 2. Registers the Herdr templates in `~/.config/herdr-core/templates/`.
-3. Copies the kit skills to `.agents/skills/`, with `.claude/skills/` as symlinks (one copy, no drift).
-4. Installs `.agents/roles.json`.
-5. Creates `AGENTS.md` (with Project facts pre-filled where detectable), `CLAUDE.md` and `GEMINI.md`. Both of the last two import `AGENTS.md`.
-6. Creates `docs/SKILL_INVENTORY.md`.
+3. Maps the workspace into `docs/codebase-map.{md,json,html}` and installs git hooks (pre-commit, post-merge, post-checkout) that keep the map fresh.
+4. Copies the kit skills to `.agents/skills/`, with `.claude/skills/` as symlinks (one copy, no drift). UI skills are skipped when there's no frontend.
+5. Installs `.agents/roles.json`.
+6. Creates `AGENTS.md` (Project facts, apps and Ownership pre-filled from the map), `CLAUDE.md` and `GEMINI.md`. Both of the last two import `AGENTS.md`.
+7. Creates `docs/SKILL_INVENTORY.md`.
 
 Files the project owns are never overwritten. `--update` refreshes only kit skills and templates, and names retired skills you can delete.
 
-Then, in any session: `@agent-architect: finish setting up this repo`. It fills in the remaining Project facts and writes the Tier 2 stack skills. Start work with `hc run --name pm pm "<task>"` or `/pm "<task>"`.
+Then, in any session: `@agent-architect: finish setting up this repo`. It reviews the map with you, fills in the remaining Project facts and writes per-app Tier 2 skills from real code examples. When the map later flags **Needs review**, run `agent-architect --refresh`. Start work with `hc run --name pm pm "<task>"` or `/pm "<task>"`.
 
 ## Repository structure
 
 ```
 agent-workspace-kit/
 ├── core/
-│   ├── skills/       # 47 skills (Tiers 0, 1, 3); see core/config/SKILL_INVENTORY.md
+│   ├── skills/       # 48 skills (Tiers 0, 1, 3); see core/config/SKILL_INVENTORY.md
 │   ├── templates/    # Herdr role templates
 │   └── config/       # roles.json, AGENTS/CLAUDE/GEMINI templates, SKILL_INVENTORY.md
 └── scripts/
     ├── bootstrap.py       # install / --update into a project
-    └── test_bootstrap.py  # self-check: python3 scripts/test_bootstrap.py
+    ├── test_bootstrap.py      # self-check: python3 scripts/test_bootstrap.py
+    └── test_map_workspace.py  # self-check for the codebase-map scanner
 ```
 
 ## License

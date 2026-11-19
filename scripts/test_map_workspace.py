@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Self-check for the codebase-map skill: python3 scripts/test_map_workspace.py"""
+
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+MAPPER = Path(__file__).resolve().parent.parent / "core/skills/codebase-map/scripts/map_workspace.py"
+
+
+def run(ws: Path, *flags: str, check=True) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(MAPPER), str(ws), *flags], capture_output=True, text=True, check=check)
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                          check=True, capture_output=True, text=True).stdout
+
+
+def write(ws: Path, files: dict) -> None:
+    for rel, text in files.items():
+        p = ws / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text if isinstance(text, str) else json.dumps(text))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    ws = Path(tmp) / "acme"
+    write(ws, {
+        ".gitignore": "frontend/\nbackend/\n",
+        "docs/README.md": "# workspace",
+        "infra/docker-compose.yml": "services: {}",
+        "frontend/package.json": {"name": "web", "dependencies": {"next": "15", "react": "19"}, "scripts": {"dev": "next", "lint": "x", "typecheck": "x"}},
+        "frontend/src/app/(portal)/members/page.tsx": "import { listMembers } from '@/lib/members-api'\nexport default function P(){}",
+        "frontend/src/app/(portal)/members/view/page.tsx": "export default function V(){}",
+        "frontend/src/components/members/MemberFormModal.tsx": "api.get(`/api/v1/members/${id}`); axios.post('/api/v1/members/', d)",
+        "frontend/src/lib/members-api.ts": "fetch(`${API}/api/v1/members`); fetch('/api/v1/billing/invoices'); m.get('key')",
+        "backend/package.json": {"name": "backend", "private": True, "workspaces": ["apps/*", "packages/*"]},
+        "backend/apps/api/package.json": {"name": "api", "dependencies": {"fastify": "5", "@acme/db": "*"}, "scripts": {"test": "vitest"}},
+        "backend/apps/api/src/routes/members/index.ts": "app.get('/api/v1/members', h); app.get('/api/v1/members/:id', h); app.post('/api/v1/members', h)",
+        "backend/packages/db/package.json": {"name": "@acme/db", "dependencies": {"drizzle-orm": "1"}},
+        "backend/packages/db/src/schema/members.ts": "export const members = pgTable('members', {})",
+        "backend/packages/db/drizzle/0001_members.sql": "create table members();",
+    })
+    for repo in (ws, ws / "frontend", ws / "backend"):
+        git(repo, "init", "-q")
+    git(ws / "frontend", "add", "-A")
+    git(ws / "frontend", "commit", "-qm", "init")  # backend stays uncommitted: current code must still be mapped
+
+    start = time.time()
+    print(run(ws).stdout.strip(), f"({time.time() - start:.2f}s)")
+    m = json.loads((ws / "docs/codebase-map.json").read_text())
+    kinds = {d: a["kind"] for d, a in m["apps"].items()}
+    assert kinds == {"frontend": "frontend", "backend": "workspace", "backend/apps/api": "backend", "backend/packages/db": "library"}, kinds
+    assert ["frontend", "backend/apps/api", "calls API"] in m["edges"], m["edges"]
+    assert ["backend/apps/api", "backend/packages/db", "uses"] in m["edges"], m["edges"]
+    mod = m["modules"]["member"]
+    assert mod["pages"] == ["/members", "/members/view"], mod["pages"]
+    assert mod["route_files"] == ["backend/apps/api/src/routes/members/index.ts"], mod["route_files"]
+    assert "backend/packages/db/src/schema/members.ts" in mod["schemas"], mod["schemas"]
+    assert mod["unmatched"] == ["/api/v1/billing/invoices"], mod["unmatched"]
+    assert "backend/packages/db/drizzle" in m["migration_dirs"]
+    assert not any(c["path"] == "key" for c in m["calls"]), "non-URL .get() ignored"
+    assert "infra" in m["folders"] and "docs" in m["folders"]
+    assert "```" not in (ws / "docs/codebase-map.md").read_text()[:0] and "| `member` |" in (ws / "docs/codebase-map.md").read_text()
+    assert 'class="mermaid"' in (ws / "docs/codebase-map.html").read_text()
+
+    report = run(ws, "--module", "members").stdout
+    for want in ("## page (2)", "## backend route", "## schema", "/api/v1/billing/invoices` → NO backend match"):
+        assert want in report, (want, report)
+
+    assert run(ws, "--check", check=False).returncode == 0, "fresh map is not stale"
+    write(ws, {"frontend/src/components/billing/InvoiceList.tsx": "fetch('/api/v1/billing/invoices')",
+               "frontend/src/components/billing/InvoiceRow.tsx": "export {}"})
+    assert run(ws, "--check", check=False).returncode == 1, "new code makes the map stale"
+    run(ws)
+    m = json.loads((ws / "docs/codebase-map.json").read_text())
+    assert "new module `billing`" in m["needs_review"], m["needs_review"]
+    assert "## Needs review" in (ws / "docs/codebase-map.md").read_text()
+    run(ws, "--ack")
+    assert json.loads((ws / "docs/codebase-map.json").read_text())["needs_review"] == []
+
+    print(run(ws, "--install-hooks", "--quiet").stdout.strip())
+    root_hook = (ws / ".git/hooks/pre-commit").read_text()
+    assert "git -C" in root_hook and "codebase-map" in root_hook, "root repo commits the map"
+    assert "git -C" not in (ws / "frontend/.git/hooks/pre-commit").read_text(), "sub-repos only refresh"
+    run(ws, "--install-hooks", "--quiet")
+    assert (ws / ".git/hooks/pre-commit").read_text().count(">>> codebase-map >>>") == 1, "hooks are idempotent"
+
+    write(ws, {"frontend/src/components/ui/button.tsx": "x", "frontend/src/components/ui/button-group.tsx": "x",
+               "frontend/src/app/staff/page.tsx": "x", "frontend/src/lib/staff-api.ts": "const BASE = apiUrl('/api/v1/staff');\nhttp.get<Staff[]>(`${BASE}/${id}`)"})
+    git(ws, "add", ".gitignore", "infra", "docs/README.md")
+    git(ws, "commit", "-qm", "workspace")
+    committed = git(ws, "show", "HEAD:docs/codebase-map.json")
+    assert '"staff"' in committed, "pre-commit refreshed the map and committed it with the code"
+    assert '"button"' not in committed, "UI building blocks are not feature modules"
+    assert '"/api/v1/staff/${id}"' in committed, "path constants resolve inside template calls"
+
+print("codebase-map self-check: OK")

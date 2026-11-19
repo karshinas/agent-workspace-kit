@@ -17,6 +17,24 @@ Skills never hardcode these; they read them here. Fill in every `_fill in_` once
 | Migration folders | _fill in or "none"_ |
 | Jira project key (if Jira is used) | _fill in or "none"_ |
 
+### Ownership (worker scope)
+
+A worker edits only the paths its brief's **Scope** names; take them from this table.
+
+| Path | Kind | Stack | Owner |
+|---|---|---|---|
+{{OWNERSHIP}}
+
+## 1b. Codebase map (read before searching)
+
+`docs/codebase-map.md` lists the apps, layout, modules and UI → API → DB links. **Read it first**, then pull one module's files instead of grepping:
+
+```bash
+python3 .agents/skills/codebase-map/scripts/map_workspace.py . --module <name>
+```
+
+Git hooks refresh the map on commit, merge and checkout. `--check` exits 1 if it is stale. If it lists **Needs review**, run `agent-architect --refresh` before writing new code in those areas.
+
 ## 2. Skills
 
 Before starting any task, match it against [`docs/SKILL_INVENTORY.md`](docs/SKILL_INVENTORY.md). Follow the PM rule **Propose → Align → Execute**: name the skill and procedure, say why, and wait for the user's OK. If the user attached a skill, use it, outline the procedure and confirm.
