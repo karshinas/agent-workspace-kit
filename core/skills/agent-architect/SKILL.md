@@ -28,13 +28,23 @@ It:
 
 It never overwrites the project's own files or Tier 2 skills.
 
-## Step 2 · Review the map, complete the facts
+## Step 2 · Review the map, name modules, complete the facts
 
 1. Read `docs/codebase-map.md`. Sanity-check it with the user:
    - app kinds right?
    - duplicated-package **Warnings** (which copy is live?)
    - unmatched API calls (real gaps vs. external or catch-all)
-2. In `AGENTS.md`, fill every `{{…}}` and `_fill in_`:
+2. **Name the modules.** Module names come from folder names, so propose cleanups to the user:
+   - merge splits (`activate-account` → `activate`);
+   - use the business name;
+   - drop noise.
+
+   Save the agreed names in `docs/codebase-map.config.json` (project-owned, committed):
+   ```json
+   {"aliases": {"activate-account": "activate", "community-member": "community"}, "ignore": ["brand"]}
+   ```
+   Rerun `MAP` and check the Modules table.
+3. In `AGENTS.md`, fill every `{{…}}` and `_fill in_`:
    - Project facts, from the Step 0 answers, the README, CI config, `docker-compose.yml` and seed files;
    - Ownership: adjust the owners, and remove dead copies.
 

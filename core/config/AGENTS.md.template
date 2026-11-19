@@ -33,7 +33,7 @@ A worker edits only the paths its brief's **Scope** names; take them from this t
 python3 .agents/skills/codebase-map/scripts/map_workspace.py . --module <name>
 ```
 
-Git hooks refresh the map on commit, merge and checkout. `--check` exits 1 if it is stale. If it lists **Needs review**, run `agent-architect --refresh` before writing new code in those areas.
+**At the start of every task** run the same command with `--check` instead of `--module`. Exit 1 means the map is stale: tell the user *"The codebase map is older than the code; refreshing it"*, rerun the command without flags, and only then trust it. Git hooks normally keep it fresh, on commit, merge and checkout. If it lists **Needs review**, run `agent-architect --refresh` before writing new code in those areas.
 
 ## 2. Skills
 

@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "frontend/package.json": {"name": "web", "dependencies": {"next": "15", "react": "19"}, "scripts": {"dev": "next", "lint": "x", "typecheck": "x"}},
         "frontend/src/app/(portal)/members/page.tsx": "import { listMembers } from '@/lib/members-api'\nexport default function P(){}",
         "frontend/src/app/(portal)/members/view/page.tsx": "export default function V(){}",
+        "frontend/src/app/layout.tsx": "export default function L(){}",
+        "backend/apps/api/src/server.ts": "app.listen()",
         "frontend/src/components/members/MemberFormModal.tsx": "api.get(`/api/v1/members/${id}`); axios.post('/api/v1/members/', d)",
         "frontend/src/lib/members-api.ts": "fetch(`${API}/api/v1/members`); fetch('/api/v1/billing/invoices'); m.get('key')",
         "backend/package.json": {"name": "backend", "private": True, "workspaces": ["apps/*", "packages/*"]},
@@ -65,8 +67,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "backend/packages/db/drizzle" in m["migration_dirs"]
     assert not any(c["path"] == "key" for c in m["calls"]), "non-URL .get() ignored"
     assert "infra" in m["folders"] and "docs" in m["folders"]
+    assert m["apps"]["frontend"]["entries"] == ["src/app/layout.tsx"], m["apps"]["frontend"]["entries"]
+    assert m["apps"]["backend/apps/api"]["entries"] == ["src/server.ts"], m["apps"]["backend/apps/api"]["entries"]
     assert "```" not in (ws / "docs/codebase-map.md").read_text()[:0] and "| `member` |" in (ws / "docs/codebase-map.md").read_text()
-    assert 'class="mermaid"' in (ws / "docs/codebase-map.html").read_text()
+    page = (ws / "docs/codebase-map.html").read_text()
+    assert 'class="mermaid"' in page and 'class="hero"' in page and "src/server.ts" in page
 
     report = run(ws, "--module", "members").stdout
     for want in ("## page (2)", "## backend route", "## schema", "/api/v1/billing/invoices` → NO backend match"):
@@ -82,6 +87,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "## Needs review" in (ws / "docs/codebase-map.md").read_text()
     run(ws, "--ack")
     assert json.loads((ws / "docs/codebase-map.json").read_text())["needs_review"] == []
+
+    write(ws, {"docs/codebase-map.config.json": {"aliases": {"billing": "members"}}})
+    run(ws)
+    m = json.loads((ws / "docs/codebase-map.json").read_text())
+    assert "billing" not in m["modules"], "alias folds billing into member"
+    assert "frontend/src/components/billing/InvoiceRow.tsx" in m["modules"]["member"]["files"]
+    assert "InvoiceRow.tsx" in run(ws, "--module", "billing").stdout, "--module resolves aliases"
+    write(ws, {"docs/codebase-map.config.json": "{bad"})
+    assert run(ws, check=False).returncode != 0, "bad config is rejected, not ignored"
+    (ws / "docs/codebase-map.config.json").unlink()
+    run(ws)
+    run(ws, "--ack")
 
     print(run(ws, "--install-hooks", "--quiet").stdout.strip())
     root_hook = (ws / ".git/hooks/pre-commit").read_text()

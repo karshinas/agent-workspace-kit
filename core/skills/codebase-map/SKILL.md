@@ -15,14 +15,16 @@ The scanner does the facts (deterministic, no timestamps, so commits only change
 |---|---|---|
 | `docs/codebase-map.md` | agents (read first, ~150 lines) | Needs review · Apps (kind, stack, commands) · links · layout · modules · API links matched/unmatched · migrations + schemas |
 | `docs/codebase-map.json` | agents and scripts | Everything: per-app pages, every backend route (method, path, file), every frontend call → the route file serving it, modules, `needs_review` |
-| `docs/codebase-map.html` | people | App graph + a UI → API → DB flowchart per main module. Open in a browser |
+| `docs/codebase-map.html` | people | Same look as the intake reports: app graph, UI → API → DB flowchart per main module, API gaps, data. Open in a browser |
+| `docs/codebase-map.config.json` | the team (hand-edited, optional) | Module aliases and ignores; the only map file you edit |
 
 ## Use
 
 | Need | Command |
 |---|---|
 | One module's files by layer (page → component → hook → API client → backend route → schema → test) and which backend route serves each endpoint | `MAP --module <name>` (plural, kebab or camelCase all work) |
-| Is the map current? | `MAP --check` (exit 1 = stale; it lists the stale files) |
+| Is the map current? (run at the start of every task; if stale, tell the user and run `MAP`) | `MAP --check` (exit 1 = stale; it lists the stale files) |
+| Rename, merge or drop modules | edit `docs/codebase-map.config.json` (`{"aliases": {"old": "module"}, "ignore": ["name"]}`), then `MAP` |
 | Refresh by hand | `MAP` |
 | Install the refresh hooks (each teammate, once per clone) | `MAP --install-hooks` |
 | Mark "Needs review" handled | `MAP --ack` |
@@ -45,5 +47,5 @@ What it covers: every git repo up to 3 levels deep (tracked and untracked but no
 
 ## Rules
 
-- Never edit the map files by hand; rerun `MAP`.
+- Never edit the generated map files by hand (only `codebase-map.config.json`); rerun `MAP`.
 - In a worker brief, item 4 (code pointers) comes from `MAP --module`, and item 7 (scope) comes from `AGENTS.md` → Ownership.

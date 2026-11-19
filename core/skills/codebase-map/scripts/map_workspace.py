@@ -65,6 +65,9 @@ DJANGO_RE = re.compile(r"""\bpath\(\s*['"]([^'"]*)['"]""")
 GO_ROUTE_RE = re.compile(r"""\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|HandleFunc|Handle)\(\s*"(/[^"]*)\"""")
 SCHEMA_RE = re.compile(r"(^|/)(schema|schemas|models|entities|entity)(/|\.|$)|\.prisma$|[./_-]schema\.\w+$|\.(model|entity)\.\w+$")
 MIGRATION_DIR_RE = re.compile(r"(^|/)(migrations|drizzle|alembic/versions)$")
+ENTRY_RE = re.compile(r"^(src/)?(main|index|server|app)\.(ts|js|mjs|cjs|py)$|^(src/)?app/layout\.(t|j)sx$|^(src/)?pages/_app\.(t|j)sx$"
+                      r"|^(src/)?(main|App)\.(t|j)sx$|^manage\.py$|^(cmd/[^/]+/)?main\.go$|^(src/)?[\w-]+/(main|__main__)\.py$")
+CONFIG = "docs/codebase-map.config.json"  # project-owned: {"aliases": {"old-name": "module"}, "ignore": ["name"]}
 ASSET_RE = re.compile(r"\.(png|jpe?g|svg|gif|webp|ico|css|scss|json|pdf|woff2?)$")
 
 
@@ -159,7 +162,7 @@ def has_key(seg_tokens: list[str], key: tuple[str, ...]) -> bool:
 
 def load_manifest(root: Path, d: str) -> dict:
     base = root / d
-    info = {"name": Path(d).name if d != "." else root.name, "deps": set(), "scripts": {}, "workspaces": False, "py": "", "go": ""}
+    info = {"name": Path(d).name if d != "." else root.name, "deps": set(), "scripts": {}, "workspaces": False, "py": "", "go": "", "entries": []}
     pj = base / "package.json"
     if pj.exists():
         try:
@@ -170,6 +173,9 @@ def load_manifest(root: Path, d: str) -> dict:
         info["deps"] = set(data.get("dependencies", {})) | set(data.get("devDependencies", {}))
         info["scripts"] = data.get("scripts", {})
         info["workspaces"] = bool(data.get("workspaces")) or (base / "pnpm-workspace.yaml").exists()
+        bins = data.get("bin")
+        info["entries"] = [v for v in [data.get("main"), data.get("module")] + (list(bins.values()) if isinstance(bins, dict) else [bins])
+                           if isinstance(v, str)]
     for f in ("pyproject.toml", "requirements.txt"):
         if (base / f).exists():
             info["py"] += (base / f).read_text(errors="ignore").lower()
@@ -257,7 +263,21 @@ def route_matches(call: str, route_path: str) -> int:
     return n if all(x == y or y == "*" for x, y in zip(tail_a, tail_b)) else 0
 
 
-def scan(root: Path) -> dict:
+def load_config(root: Path) -> dict:
+    p = root / CONFIG
+    if not p.exists():
+        return {"aliases": {}, "ignore": []}
+    try:
+        cfg = json.loads(p.read_text())
+        aliases, ignore = cfg.get("aliases", {}), cfg.get("ignore", [])
+        assert isinstance(aliases, dict) and isinstance(ignore, list)
+    except (ValueError, AssertionError, AttributeError):
+        sys.exit(f"{CONFIG}: expected {{\"aliases\": {{\"name\": \"module\"}}, \"ignore\": [\"name\"]}}")
+    return {"aliases": {module_key(k) or k: module_key(v) or v for k, v in aliases.items()},
+            "ignore": [module_key(i) or i for i in ignore]}
+
+
+def scan(root: Path, cfg: dict) -> dict:
     files = list_files(root)
     manifest_dirs = sorted({str(Path(f).parent).replace("\\", "/") for f in files if Path(f).name in MANIFESTS})
     app_dirs = [d for d in manifest_dirs if not any(p in SKIP_DIRS for p in d.split("/"))]
@@ -274,6 +294,8 @@ def scan(root: Path) -> dict:
         kind, stack = classify(info, has_children, by_app[d], root)
         layout = Counter()
         pages = []
+        inner_files = {rel_in(d, f) for f in by_app[d]}
+        entries = sorted({e.removeprefix("./") for e in info["entries"]} & inner_files | {i for i in inner_files if ENTRY_RE.search(i)})
         for f in by_app[d]:
             inner = rel_in(d, f)
             parts = inner.split("/")
@@ -312,7 +334,7 @@ def scan(root: Path) -> dict:
         apps[d] = {"name": info["name"], "kind": kind, "stack": stack, "files": len(by_app[d]),
                    "commands": {k: v for k, v in sorted(info["scripts"].items())
                                 if k in {"dev", "start", "build", "lint", "format:check", "typecheck", "test", "test:e2e", "e2e", "db:migrate", "db:seed", "check"}},
-                   "layout": dict(sorted(layout.most_common(12))), "pages": sorted(pages, key=lambda p: p["route"]),
+                   "layout": dict(sorted(layout.most_common(12))), "entries": entries[:6], "pages": sorted(pages, key=lambda p: p["route"]),
                    "package": info["name"], "deps": sorted(info["deps"])}
 
     by_name = defaultdict(list)
@@ -343,7 +365,7 @@ def scan(root: Path) -> dict:
         if best[0]:
             edges.add((c["app"], best[1]["app"], "calls API"))
 
-    modules = build_modules(files, apps, pages_all(apps), calls, routes, schemas)
+    modules = merge_modules(build_modules(files, apps, pages_all(apps), calls, routes, schemas), cfg)
     top = Counter(f.split("/")[0] for f in files if "/" in f)
     folders = {name: {"files": n, "apps": sorted(d for d in apps if d.split("/")[0] == name)} for name, n in sorted(top.items())}
     return {
@@ -403,6 +425,20 @@ def build_modules(files, apps, pages, calls, routes, schemas) -> dict:
     return dict(sorted(modules.items()))
 
 
+def merge_modules(modules: dict, cfg: dict) -> dict:
+    """Apply the project's naming: fold aliases into their module, drop ignored names."""
+    out = {}
+    for key, mod in modules.items():
+        target = cfg["aliases"].get(key, key)
+        if target in cfg["ignore"]:
+            continue
+        if target in out:
+            out[target] = {f: sorted(set(out[target][f]) | set(mod[f])) for f in mod}
+        else:
+            out[target] = mod
+    return dict(sorted(out.items()))
+
+
 # ---------- review tracking ----------
 
 def shape(m: dict) -> dict:
@@ -459,7 +495,8 @@ def render_md(m: dict) -> str:
     for d, a in m["apps"].items():
         if a["kind"] == "workspace":
             continue
-        L.append(f"- **`{d}`** ({a['kind']}): " + ", ".join(f"`{k}` {n}" for k, n in a["layout"].items()))
+        entry = f" · entry: {', '.join(f'`{e}`' for e in a['entries'])}" if a["entries"] else ""
+        L.append(f"- **`{d}`** ({a['kind']}): " + ", ".join(f"`{k}` {n}" for k, n in a["layout"].items()) + entry)
     L += ["", f"## Modules ({len(m['modules'])})", "",
           "| Module | Apps | Files | Pages | Endpoints called | Backend route files | Schemas |", "|---|---|---|---|---|---|---|"]
     for k, mod in list(m["modules"].items())[:40]:
@@ -487,68 +524,135 @@ def label(s: str) -> str:
     return re.sub(r'["<>{}\[\]()|]', " ", s).strip() or "-"
 
 
+CSS = """
+:root{--bg:#f6f7fb;--card:#fff;--ink:#1d2433;--muted:#6b7385;--line:#e6e8ef;--brand:#4f46e5;--brand-soft:#eef0ff;
+--ok:#16a34a;--warn:#d97706;--no:#dc2626;--r:14px;--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 12px rgba(16,24,40,.05)}
+*{box-sizing:border-box} html{scroll-behavior:smooth}
+body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--brand);text-decoration:none} .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+nav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:10px 20px}
+nav a{white-space:nowrap;padding:6px 12px;border-radius:999px;color:var(--muted);font-weight:500;font-size:14px}
+nav a:hover{background:var(--brand-soft);color:var(--brand)}
+.hero{background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff;padding:48px 0 36px}
+.hero h1{margin:0 0 6px;font-size:34px;letter-spacing:-.02em} .hero .tag{font-size:19px;opacity:.95;max-width:760px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{background:rgba(255,255,255,.18);padding:5px 12px;border-radius:999px;font-size:13px;font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:26px}
+.stat{background:rgba(255,255,255,.14);border-radius:var(--r);padding:14px 16px}
+.stat b{display:block;font-size:28px;line-height:1.1} .stat span{font-size:13px;opacity:.9}
+section{padding:40px 0 8px} h2{font-size:24px;margin:0 0 4px;letter-spacing:-.01em} .sub{color:var(--muted);margin:0 0 20px}
+h3{margin:0 0 8px;font-size:17px} .grid{display:grid;gap:16px} .g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow);overflow-x:auto}
+.id{display:inline-block;font:600 11px/1 ui-monospace,monospace;color:var(--brand);background:var(--brand-soft);padding:4px 7px;border-radius:6px}
+.pill{display:inline-block;font-size:12px;background:#f1f3f8;border-radius:999px;padding:2px 9px;margin:2px 3px 2px 0}
+.kv{font-size:13px;margin:4px 0} .kv b{color:var(--muted);font-weight:600}
+.rule{border-left:4px solid var(--warn)} .parked{background:#fffbeb;border:1px dashed #f59e0b} .parked li{margin:4px 0}
+details{margin-top:12px} summary{cursor:pointer;color:var(--brand);font-weight:500;font-size:14px}
+.mermaid{background:#fff;border-radius:10px;padding:10px;text-align:center}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--r);overflow:hidden;border:1px solid var(--line)}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top}
+th{background:#f8f9fc;font-size:13px;color:var(--muted)} code{font-size:12.5px}
+footer{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}
+@media print{nav{display:none} .card{break-inside:avoid}}
+"""
+KIND_ICON = {"frontend": "🖥️", "backend": "⚙️", "library": "📦", "workspace": "🗂️"}
+
+
+def module_flow(m: dict, mod: dict) -> list[str]:
+    f = ["flowchart LR"]
+    for p in mod["pages"][:6]:
+        f.append(f'  {mid("p" + p)}["🖥️ {label(p)}"]')
+    for e in mod["endpoints"][:8]:
+        f.append(f'  {mid("e" + e)}(["{label(e)}"])')
+        f += [f"  {mid('p' + p)} --> {mid('e' + e)}" for p in mod["pages"][:6]]
+    for r in mod["route_files"][:6]:
+        f.append(f'  {mid("r" + r)}["⚙️ {label(Path(r).parent.name + "/" + Path(r).name)}"]')
+    for c in m["calls"]:
+        if c["path"] in mod["endpoints"][:8] and c["route"] in mod["route_files"][:6]:
+            f.append(f"  {mid('e' + c['path'])} --> {mid('r' + c['route'])}")
+    for sch in mod["schemas"][:6]:
+        f.append(f'  {mid("s" + sch)}[("🗄️ {label(Path(sch).name)}")]')
+        f += [f"  {mid('r' + r)} -.-> {mid('s' + sch)}" for r in mod["route_files"][:6]]
+    return list(dict.fromkeys(f))
+
+
 def render_html(m: dict, title: str) -> str:
+    e = html.escape
     g = ["flowchart LR"]
     for d, a in m["apps"].items():
-        g.append(f'  {mid(d)}["{label(a["name"])}<br/><small>{label(d)} · {a["kind"]}</small>"]')
-    for a, b, k in m["edges"]:
-        g.append(f"  {mid(a)} -->|{label(k)}| {mid(b)}")
-    blocks = []
-    ranked = sorted(m["modules"].items(), key=lambda kv: -len(kv[1]["files"]))[:12]
-    for k, mod in ranked:
-        f = ["flowchart LR"]
-        for p in mod["pages"][:6]:
-            f.append(f'  {mid("p" + p)}["page {label(p)}"]')
-        for e in mod["endpoints"][:8]:
-            f.append(f'  {mid("e" + e)}(["{label(e)}"])')
-            for p in mod["pages"][:6]:
-                f.append(f"  {mid('p' + p)} --> {mid('e' + e)}")
-        for r in mod["route_files"][:6]:
-            f.append(f'  {mid("r" + r)}["{label(Path(r).name)}"]')
-        for c in [c for c in m["calls"] if c["path"] in mod["endpoints"][:8] and c["route"] in mod["route_files"][:6]]:
-            f.append(f"  {mid('e' + c['path'])} --> {mid('r' + c['route'])}")
-        for s in mod["schemas"][:6]:
-            f.append(f'  {mid("s" + s)}[("{label(Path(s).name)}")]')
-            for r in mod["route_files"][:6]:
-                f.append(f"  {mid('r' + r)} -.-> {mid('s' + s)}")
-        files = "".join(f"<li><code>{html.escape(x)}</code></li>" for x in mod["files"][:40])
-        diagram = f'<pre class="mermaid">{html.escape(chr(10).join(dict.fromkeys(f)))}</pre>' if len(f) > 1 else ""
-        blocks.append(f'<section class="card"><h3>{html.escape(k)}</h3><p class="muted">{len(mod["files"])} files · '
-                      f'{len(mod["pages"])} pages · {len(mod["endpoints"])} endpoints · {len(mod["schemas"])} schemas</p>'
-                      f'{diagram}<details><summary>Files</summary><ul>{files}</ul></details></section>')
-    rows = "".join(f"<tr><td>{html.escape(a['name'])}</td><td><code>{html.escape(d)}</code></td><td>{a['kind']}</td>"
-                   f"<td>{html.escape(', '.join(a['stack']))}</td><td>{a['files']}</td></tr>" for d, a in m["apps"].items())
-    review = "".join(f"<li>{html.escape(i)}</li>" for i in m["needs_review"])
-    review_html = f'<section class="card warn"><h2>Needs review</h2><ul>{review}</ul></section>' if review else ""
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)} map</title>
-<style>
-:root{{--bg:#fafaf9;--fg:#1c1917;--muted:#78716c;--card:#fff;--line:#e7e5e4;--warn:#fef3c7}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#1c1917;--fg:#f5f5f4;--muted:#a8a29e;--card:#292524;--line:#44403c;--warn:#422006}}}}
-body{{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}}
-main{{max-width:1100px;margin:0 auto;padding:24px 16px}}
-h1{{margin:0 0 4px}} .muted{{color:var(--muted)}}
-.card{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0;overflow-x:auto}}
-.warn{{background:var(--warn)}} table{{border-collapse:collapse;width:100%}}
-td,th{{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}} code{{font-size:13px}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:0 16px}}
-</style></head><body><main>
-<h1>{html.escape(title)}: codebase map</h1>
-<p class="muted">{len(m['apps'])} apps · {len(m['modules'])} modules · {len(m['routes'])} backend routes · {len(m['calls'])} frontend API calls. Generated by the codebase-map skill.</p>
-{review_html}
-<section class="card"><h2>Apps</h2><pre class="mermaid">{html.escape(chr(10).join(g))}</pre>
-<table><thead><tr><th>App</th><th>Path</th><th>Kind</th><th>Stack</th><th>Files</th></tr></thead><tbody>{rows}</tbody></table></section>
-<h2>Modules: UI → API → DB</h2><div class="grid">{''.join(blocks)}</div>
-</main>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
-<script>mermaid.initialize({{startOnLoad:true,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'default',securityLevel:'strict'}});</script>
+        g.append(f'  {mid(d)}["{KIND_ICON[a["kind"]]} {label(a["name"])}<br/><small>{label(d)}</small>"]')
+    g += [f"  {mid(a)} -->|{label(k)}| {mid(b)}" for a, b, k in m["edges"]]
+    real = {d: a for d, a in m["apps"].items() if a["kind"] != "workspace"}
+    stacks = sorted({s for a in real.values() for s in a["stack"]})
+    unmatched = [c for c in m["calls"] if not c["route"]]
+    matched_pct = round(100 * (len(m["calls"]) - len(unmatched)) / len(m["calls"])) if m["calls"] else 0
+
+    rows = "".join(
+        f"<tr><td>{KIND_ICON[a['kind']]} <b>{e(a['name'])}</b><br><code>{e(d)}</code></td><td>{a['kind']}</td>"
+        f"<td>{''.join(f'<span class=pill>{e(s)}</span>' for s in a['stack']) or '-'}</td>"
+        f"<td>{'<br>'.join(f'<code>{e(x)}</code>' for x in a['entries']) or '-'}</td>"
+        f"<td>{' '.join(f'<span class=id>{e(k)}</span>' for k in a['commands']) or '-'}</td><td>{a['files']}</td></tr>"
+        for d, a in m["apps"].items())
+    cards = []
+    for k, mod in sorted(m["modules"].items(), key=lambda kv: -len(kv[1]["files"]))[:16]:
+        flow = module_flow(m, mod)
+        diagram = f'<pre class="mermaid">{e(chr(10).join(flow))}</pre>' if len(flow) > 1 else ""
+        files = "".join(f"<li><code>{e(x)}</code></li>" for x in mod["files"][:60])
+        cards.append(
+            f'<div class="card"><h3>📦 {e(k)}</h3>'
+            f'<div class="kv"><b>Apps:</b> {" ".join(f"<span class=pill>{e(a)}</span>" for a in mod["apps"])}</div>'
+            f'<div class="kv"><b>{len(mod["files"])}</b> files · <b>{len(mod["pages"])}</b> pages · '
+            f'<b>{len(mod["endpoints"])}</b> endpoints · <b>{len(mod["schemas"])}</b> schemas</div>'
+            f'{diagram}<details><summary>Files</summary><ul>{files}</ul></details></div>')
+    rest = sorted(set(m["modules"]) - {k for k, _ in sorted(m["modules"].items(), key=lambda kv: -len(kv[1]["files"]))[:16]})
+    rest_html = f'<p class="sub">Also: {" ".join(f"<span class=pill>{e(k)}</span>" for k in rest)}</p>' if rest else ""
+    gaps = "".join(f"<tr><td><code>{e(c['path'])}</code></td><td><code>{e(c['file'])}</code></td></tr>" for c in unmatched[:60])
+    review = "".join(f"<li>{e(i)}</li>" for i in m["needs_review"])
+    warns = "".join(f"<li>{e(w)}</li>" for w in m["warnings"])
+    alerts = ""
+    if review:
+        alerts += f'<div class="card parked"><h3>🔔 Needs review</h3><ul>{review}</ul><p class="sub">Run <code>agent-architect --refresh</code>, then <code>--ack</code>.</p></div>'
+    if warns:
+        alerts += f'<div class="card rule" style="margin-top:16px"><h3>⚠️ Warnings</h3><ul>{warns}</ul></div>'
+    data = "".join(f"<li><code>{e(x)}</code></li>" for x in m["migration_dirs"]) or "<li>none found</li>"
+    schemas = "".join(f"<li><code>{e(x)}</code></li>" for x in m["schemas"][:80])
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(title)}: Codebase Map</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<style>{CSS}</style></head><body>
+<header class="hero"><div class="wrap">
+<h1>🗺️ {e(title)}</h1><div class="tag">Codebase map: what lives where, and how each screen reaches the API and the database.</div>
+<div class="chips">{''.join(f'<span class="chip">{e(s)}</span>' for s in stacks)}<span class="chip">🤖 generated by codebase-map</span></div>
+<div class="stats">
+<div class="stat"><b>{len(real)}</b><span>🧩 Apps</span></div><div class="stat"><b>{len(m['modules'])}</b><span>📦 Modules</span></div>
+<div class="stat"><b>{sum(len(a['pages']) for a in real.values())}</b><span>🖥️ Pages</span></div>
+<div class="stat"><b>{len(m['routes'])}</b><span>⚙️ API routes</span></div>
+<div class="stat"><b>{matched_pct}%</b><span>🔗 UI calls linked</span></div></div>
+</div></header>
+<nav><div class="wrap"><a href="#apps">🧩 Apps</a><a href="#modules">📦 Modules</a><a href="#gaps">🔌 API gaps</a><a href="#data">🗄️ Data</a></div></nav>
+<main class="wrap">
+{f'<section>{alerts}</section>' if alerts else ''}
+<section id="apps"><h2>🧩 Apps</h2><p class="sub">Each box is an app or package; arrows are API calls and package dependencies.</p>
+<div class="card"><pre class="mermaid">{e(chr(10).join(g))}</pre></div><div style="height:16px"></div>
+<table><thead><tr><th>App</th><th>Kind</th><th>Stack</th><th>Entry points</th><th>Commands</th><th>Files</th></tr></thead><tbody>{rows}</tbody></table></section>
+<section id="modules"><h2>📦 Modules: UI → API → DB</h2><p class="sub">Screens → endpoints they call → backend route files → schemas. Largest modules first.</p>
+<div class="grid g2">{''.join(cards)}</div>{rest_html}</section>
+<section id="gaps"><h2>🔌 API gaps</h2><p class="sub">{len(m['calls']) - len(unmatched)} of {len(m['calls'])} UI calls reach a scanned backend route. Unmatched = missing endpoint, external API, catch-all handler or mock.</p>
+{f'<table><thead><tr><th>Call</th><th>From</th></tr></thead><tbody>{gaps}</tbody></table>' if gaps else '<div class="card">✅ Every UI call has a backend route.</div>'}</section>
+<section id="data"><h2>🗄️ Data</h2><div class="grid g2"><div class="card"><h3>Migration folders</h3><ul>{data}</ul></div>
+<div class="card"><h3>Schema files ({len(m['schemas'])})</h3><ul>{schemas or '<li>none found</li>'}</ul></div></div></section>
+</main><footer>Generated by the codebase-map skill · refresh: <code>map_workspace.py .</code></footer>
+<script>mermaid.initialize({{startOnLoad:true,securityLevel:'strict',flowchart:{{useMaxWidth:true}}}});</script>
 </body></html>
 """
 
 
 def build(root: Path) -> tuple[dict, dict[str, str]]:
-    m = scan(root)
+    cfg = load_config(root)
+    m = scan(root, cfg)
+    m["aliases"] = cfg["aliases"]
     old_path = root / f"{OUT}.json"
     old = json.loads(old_path.read_text()) if old_path.exists() else None
     m["shape"] = shape(m)
@@ -563,6 +667,7 @@ def build(root: Path) -> tuple[dict, dict[str, str]]:
 
 def module_report(m: dict, name: str) -> str:
     key = module_key(name) or name.lower()
+    key = m.get("aliases", {}).get(key, key)
     mod = m["modules"].get(key)
     if not mod:
         near = [k for k in m["modules"] if key in k or k in key]
