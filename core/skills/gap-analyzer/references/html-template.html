@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<!--
+  GAP ANALYZER: HTML TEMPLATE
+  - Keep the CSS and structure. Replace the {{placeholders}}. Repeat blocks marked REPEAT.
+  - Gap cards carry data-sev="blocker|high|medium|low" and data-type="..." so the filters work.
+  - Text rule: max 2 lines per block. Every gap = scenario → then what → impact → fix.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{Project Name}}: Gap Analysis</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f7fb; --card:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e6e8ef;
+    --brand:#4f46e5; --brand-soft:#eef0ff;
+    --red:#dc2626; --red-s:#fef2f2; --orange:#ea580c; --orange-s:#fff7ed;
+    --yellow:#ca8a04; --yellow-s:#fefce8; --green:#16a34a; --green-s:#f0fdf4;
+    --r:14px; --shadow:0 1px 2px rgba(16,24,40,.06),0 4px 12px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box} html{scroll-behavior:smooth}
+  body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+  a{color:var(--brand);text-decoration:none}
+
+  nav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:10px 20px}
+  nav a{white-space:nowrap;padding:6px 12px;border-radius:999px;color:var(--muted);font-weight:500;font-size:14px}
+  nav a:hover{background:var(--brand-soft);color:var(--brand)}
+
+  /* hero */
+  .hero{background:linear-gradient(135deg,#0f172a,#312e81 55%,#7c2d12);color:#fff;padding:44px 0 34px}
+  .hero h1{margin:0 0 4px;font-size:32px}
+  .hero .tag{opacity:.85}
+  .verdict{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-top:22px}
+  .gauge{--p:70;width:130px;height:130px;border-radius:50%;display:grid;place-items:center;
+    background:conic-gradient(var(--gc,#f59e0b) calc(var(--p)*1%),rgba(255,255,255,.15) 0)}
+  .gauge div{width:100px;height:100px;border-radius:50%;background:#1e1b4b;display:grid;place-items:center;text-align:center}
+  .gauge b{font-size:30px;line-height:1} .gauge span{font-size:12px;opacity:.8}
+  .vtext{flex:1;min-width:260px}
+  .vtext .big{font-size:22px;font-weight:700}
+  .sevs{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .sev{background:rgba(255,255,255,.12);border-radius:12px;padding:10px 16px;min-width:100px}
+  .sev b{font-size:24px;display:block;line-height:1.1} .sev span{font-size:13px;opacity:.9}
+
+  section{padding:38px 0 6px}
+  h2{font-size:24px;margin:0 0 4px} .sub{color:var(--muted);margin:0 0 18px}
+  h3{margin:0;font-size:17px}
+  .grid{display:grid;gap:16px} .g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))} .g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}
+  .id{display:inline-block;font:600 11px/1 ui-monospace,monospace;color:var(--brand);background:var(--brand-soft);padding:4px 7px;border-radius:6px;vertical-align:middle}
+  .src{color:#9aa1b1;font-size:12px}
+  .pill{display:inline-block;font-size:12px;background:#f1f3f8;border-radius:999px;padding:2px 9px;margin:2px 3px 2px 0}
+
+  /* blockers */
+  .blocker{border-left:5px solid var(--red);display:flex;gap:14px;align-items:flex-start}
+  .blocker .num{font-size:26px;font-weight:800;color:var(--red);line-height:1}
+
+  /* readiness bars */
+  .bar-row{display:grid;grid-template-columns:minmax(160px,260px) 1fr 54px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .bar-row:last-child{border:0}
+  .bar{height:12px;background:#eef0f5;border-radius:999px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:999px}
+  .s-good i{background:var(--green)} .s-mid i{background:#f59e0b} .s-bad i{background:var(--red)}
+  .bar-row b{text-align:right}
+  .mini{font-size:12px;color:var(--muted)}
+
+  /* broken journeys */
+  .steps{display:flex;overflow-x:auto;padding:6px 0}
+  .step{flex:0 0 170px;position:relative;padding-right:24px}
+  .step:not(:last-child)::after{content:"➜";position:absolute;right:4px;top:20px;color:#b4b9c7}
+  .step .box{border:1px solid var(--line);border-radius:12px;padding:10px;background:#fafbff;height:100%}
+  .step .n{font-weight:700;font-size:13px;color:var(--muted)}
+  .step .do{font-weight:600;font-size:14px}
+  .step.gap .box{border:2px dashed var(--red);background:var(--red-s)}
+  .step.gap .n{color:var(--red)}
+  .step.gap .do{color:var(--red)}
+
+  /* filters */
+  .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .filters button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
+  .filters button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+  /* gap cards */
+  .gap-card{border-left:6px solid var(--c);padding:0;overflow:hidden}
+  .gap-card[data-sev=blocker]{--c:var(--red);--cs:var(--red-s)}
+  .gap-card[data-sev=high]{--c:var(--orange);--cs:var(--orange-s)}
+  .gap-card[data-sev=medium]{--c:var(--yellow);--cs:var(--yellow-s)}
+  .gap-card[data-sev=low]{--c:var(--green);--cs:var(--green-s)}
+  .gh{padding:14px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--cs)}
+  .badge{font-size:12px;font-weight:700;color:var(--c);border:1px solid var(--c);border-radius:999px;padding:2px 9px;background:#fff}
+  .gb{padding:14px 18px;display:grid;gap:10px}
+  .scenario{font-size:16px;font-style:italic;background:#f8f9fc;border-radius:10px;padding:12px 14px}
+  .then{font-weight:700;color:var(--c)}
+  .row{display:grid;grid-template-columns:120px 1fr;gap:10px;font-size:14px}
+  .row>span:first-child{color:var(--muted);font-weight:600}
+  .fix{background:var(--green-s);border-radius:10px;padding:10px 14px;font-size:14px}
+  .ask{background:var(--brand-soft);border-radius:10px;padding:10px 14px;font-size:14px}
+  .gf{padding:10px 18px;border-top:1px solid var(--line);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+
+  /* heatmap */
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);font-size:14px;text-align:left}
+  th{background:#f8f9fc;font-size:12px;color:var(--muted)} td.c,th.c{text-align:center}
+  .h0{background:#fff} .h1{background:#fef3c7} .h2{background:#fdba74} .h3{background:#f87171;color:#fff;font-weight:700}
+
+  .ok-list li{margin:4px 0}
+  footer{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}
+  @media print{nav,.filters{display:none} .card{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<!-- ================= HERO: verdict at first glance ================= -->
+<header class="hero"><div class="wrap">
+  <h1>🔍 {{Project Name}}: Gap Analysis</h1>
+  <div class="tag">What's missing before we can build it? · Stage 02 · {{YYYY-MM-DD}}</div>
+  <div class="verdict">
+    <!-- set --p to the score; --gc: green #22c55e if ≥80, amber #f59e0b if 50–79, red #ef4444 if <50 -->
+    <div class="gauge" style="--p:{{70}};--gc:{{#f59e0b}}"><div><b>{{70%}}</b><span>ready</span></div></div>
+    <div class="vtext">
+      <div class="big">{{🟠 Mostly clear, but 3 blockers need the client's answer}}</div>
+      <div style="opacity:.85">{{Payment, guest checkout and admin approval are not defined.}}</div>
+      <div class="sevs">
+        <div class="sev"><b>{{3}}</b><span>🔴 Blockers</span></div>
+        <div class="sev"><b>{{6}}</b><span>🟠 High</span></div>
+        <div class="sev"><b>{{9}}</b><span>🟡 Medium</span></div>
+        <div class="sev"><b>{{4}}</b><span>🟢 Low</span></div>
+        <div class="sev"><b>{{12}}</b><span>❓ Client questions</span></div>
+      </div>
+    </div>
+  </div>
+</div></header>
+
+<nav><div class="wrap">
+  <a href="#first">🚨 Fix first</a><a href="#ready">📊 Readiness</a><a href="#broken">🧭 Broken journeys</a>
+  <a href="#gaps">🔍 All gaps</a><a href="#heat">🌡️ Heatmap</a><a href="#parked">🅿️ Parked</a>
+  <a href="#ask">❓ Ask client</a><a href="#later">💭 Later</a>
+</div></nav>
+
+<main class="wrap">
+
+<!-- ================= FIX FIRST ================= -->
+<section id="first">
+  <h2>🚨 Fix these first</h2>
+  <p class="sub">We can't start building until these are answered.</p>
+  <div class="grid g3">
+    <!-- REPEAT per blocker -->
+    <a class="card blocker" href="#GAP-01"><div class="num">1</div>
+      <div><h3>{{Payment failure not handled}}</h3><div class="mini">{{Customers may be charged twice}}</div><span class="id">GAP-01</span> <span class="pill">FLOW-01</span></div></a>
+    <!-- /REPEAT -->
+  </div>
+</section>
+
+<!-- ================= READINESS ================= -->
+<section id="ready">
+  <h2>📊 How ready is each part?</h2>
+  <p class="sub">100% = fully clear to build. Class: s-good ≥80 · s-mid 50–79 · s-bad &lt;50</p>
+  <div class="grid g2">
+    <div class="card"><h3 style="margin-bottom:6px">📦 By module</h3>
+      <!-- REPEAT -->
+      <div class="bar-row s-good"><span>🔐 {{Account}} <span class="id">MOD-01</span></span><div class="bar"><i style="width:{{85}}%"></i></div><b>{{85%}}</b></div>
+      <div class="bar-row s-bad"><span>💳 {{Checkout}} <span class="id">MOD-04</span></span><div class="bar"><i style="width:{{40}}%"></i></div><b>{{40%}}</b></div>
+      <!-- /REPEAT -->
+    </div>
+    <div class="card"><h3 style="margin-bottom:6px">🧭 By journey</h3>
+      <!-- REPEAT -->
+      <div class="bar-row s-mid"><span>🛒 {{Place an order}} <span class="id">FLOW-01</span></span><div class="bar"><i style="width:{{55}}%"></i></div><b>{{55%}}</b></div>
+      <!-- /REPEAT -->
+    </div>
+  </div>
+</section>
+
+<!-- ================= BROKEN JOURNEYS ================= -->
+<section id="broken">
+  <h2>🧭 Where the journeys break</h2>
+  <p class="sub">The red dashed boxes are steps nobody has defined yet.</p>
+  <!-- REPEAT per affected journey -->
+  <div class="card" style="margin-bottom:16px">
+    <h3>🛒 {{Priya places an order}} <span class="id">FLOW-01</span></h3>
+    <div class="steps">
+      <div class="step"><div class="box"><div class="n">1</div><div class="do">{{Opens app}}</div></div></div>
+      <div class="step"><div class="box"><div class="n">2</div><div class="do">{{Adds to cart}}</div></div></div>
+      <div class="step"><div class="box"><div class="n">3</div><div class="do">{{Pays}}</div></div></div>
+      <div class="step gap"><div class="box"><div class="n">❓ <a href="#GAP-01">GAP-01</a></div><div class="do">{{Payment fails → ???}}</div></div></div>
+      <div class="step"><div class="box"><div class="n">4</div><div class="do">{{Order confirmed}}</div></div></div>
+    </div>
+    <details><summary style="cursor:pointer;color:var(--brand)">Show as a diagram</summary>
+      <pre class="mermaid">
+flowchart LR
+  A["Home"] --> B["Cart"] --> C["Checkout"]
+  C -->|success| D["✅ Confirmed"]
+  C -->|fails| X["❓ Not defined (GAP-01)"]
+  style X fill:#fef2f2,stroke:#dc2626,stroke-dasharray:5 5,color:#dc2626
+      </pre>
+    </details>
+  </div>
+  <!-- /REPEAT -->
+</section>
+
+<!-- ================= ALL GAPS ================= -->
+<section id="gaps">
+  <h2>🔍 All gaps</h2>
+  <p class="sub">Each one shows a real moment, what's missing, and how to fix it.</p>
+  <div class="filters" id="filters">
+    <button class="on" data-f="all">All</button>
+    <button data-f="blocker">🔴 Blocker</button><button data-f="high">🟠 High</button>
+    <button data-f="medium">🟡 Medium</button><button data-f="low">🟢 Low</button>
+  </div>
+  <div class="grid" id="gaplist">
+    <!-- REPEAT per gap, sorted blocker → low -->
+    <article class="card gap-card" id="GAP-01" data-sev="blocker" data-type="error">
+      <div class="gh">
+        <span class="badge">🔴 BLOCKER</span><span class="id">GAP-01</span>
+        <h3>{{Payment failure not handled}}</h3>
+        <span class="pill">⚠️ {{Error / edge case}}</span>
+      </div>
+      <div class="gb">
+        <div class="scenario">💳 {{Priya enters her card and the payment <b>fails</b>…}}</div>
+        <div class="then">Then what? → {{Nothing is defined. She doesn't know if she was charged.}}</div>
+        <div class="row"><span>💥 Impact</span><span>{{Lost sales, duplicate charges, angry calls}}</span></div>
+        <div class="fix">✅ <b>Suggested fix:</b> {{Show the reason, keep the cart, offer a retry or another method.}}</div>
+        <div class="ask">❓ <b>Ask client:</b> {{Allow retry? How many times?}}</div>
+      </div>
+      <div class="gf">
+        <span class="pill">👤 Client decides</span>
+        <span class="id">FLOW-01</span><span class="id">SCR-09</span><span class="id">INT-01</span>
+        <span class="src">{{source: Figma "Checkout"}}</span>
+      </div>
+    </article>
+    <!-- /REPEAT -->
+  </div>
+</section>
+
+<!-- ================= HEATMAP ================= -->
+<section id="heat">
+  <h2>🌡️ Gap heatmap</h2>
+  <p class="sub">Where the gaps cluster. Cell class: h0 = 0, h1 = 1, h2 = 2, h3 = 3 or more.</p>
+  <table>
+    <thead><tr><th>Module</th><th class="c">🧩 Flow</th><th class="c">⚠️ Error</th><th class="c">🫥 States</th><th class="c">✍️ Validation</th><th class="c">🔐 Access</th><th class="c">🔔 Notify</th><th class="c">🧱 Data</th><th class="c">🔌 Integr.</th></tr></thead>
+    <tbody>
+      <!-- REPEAT -->
+      <tr><td>💳 {{Checkout}}</td><td class="c h1">1</td><td class="c h3">3</td><td class="c h0">0</td><td class="c h2">2</td><td class="c h0">0</td><td class="c h1">1</td><td class="c h0">0</td><td class="c h2">2</td></tr>
+      <!-- /REPEAT -->
+    </tbody>
+  </table>
+</section>
+
+<!-- ================= PARKED ================= -->
+<section id="parked">
+  <h2>🅿️ Parked items from intake</h2>
+  <p class="sub">Every doubt raised in Stage 1, now answered.</p>
+  <div class="card"><ul class="ok-list">
+    <li><span class="id">P-01</span> {{Guest checkout?}} → became <a href="#GAP-04">GAP-04</a></li>
+    <li><span class="id">P-02</span> {{Order cancel window?}} → ✅ covered in source p.7</li>
+  </ul></div>
+</section>
+
+<!-- ================= ASK CLIENT ================= -->
+<section id="ask">
+  <h2>❓ Questions for the client</h2>
+  <p class="sub">Ready to copy into an email. Blockers first.</p>
+  <table>
+    <thead><tr><th>#</th><th>Question</th><th>Options</th><th>Gap</th></tr></thead>
+    <tbody>
+      <tr><td>🔴 1</td><td>{{Can customers retry a failed payment?}}</td><td>{{Yes (max 3) / No}}</td><td><a href="#GAP-01">GAP-01</a></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ================= LATER ================= -->
+<section id="later">
+  <h2>💭 Ideas for later</h2>
+  <p class="sub">Not gaps, just ideas. The improvement stage handles these.</p>
+  <div class="card"><ul><li>{{Save cards for faster checkout}}</li></ul></div>
+</section>
+
+</main>
+<footer>Generated by <b>gap-analyzer</b> · Stage 02 · Based on <code>01-requirements-understanding.md</code> · Details: <code>02-gap-analysis.md</code></footer>
+
+<script>
+  mermaid.initialize({startOnLoad:true,theme:"neutral"});
+  document.getElementById("filters").addEventListener("click",e=>{
+    const b=e.target.closest("button"); if(!b) return;
+    document.querySelectorAll("#filters button").forEach(x=>x.classList.toggle("on",x===b));
+    const f=b.dataset.f;
+    document.querySelectorAll("#gaplist .gap-card").forEach(c=>c.style.display=(f==="all"||c.dataset.sev===f)?"":"none");
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+# Global Antigravity (AGY) Rules — Herdr Multi-Agent Orchestration
+
+## CRITICAL TOOL BAN: DO NOT USE `invoke_subagent`
+
+When operating on this machine or in workspaces with Herdr (`hc` available in PATH):
+1. **STRICTLY FORBIDDEN**: You must **NEVER** call the `invoke_subagent` tool or spawn in-process subagents.
+2. **WHY?** Calling `invoke_subagent` creates hidden internal sub-threads that do not appear in the Herdr GUI sidebar or Herdr Mobile, and breaks automated 3-way quota failover (Claude ↔ AGY ↔ Codex).
+3. **MANDATORY DISPATCH PATTERN**:
+   Whenever you need to dispatch a worker (developer, reviewer, qa, git-sync), you MUST execute shell commands via `run_command` using the Herdr CLI:
+   ```bash
+   hc run --bg --name dev-Txx developer "Execute ticket T-xx per docs/task-plans/... Report completion back to tech-lead."
+   hc run --bg --name reviewer-Txx reviewer "Review ticket T-xx diff. Write review-Txx.md."
+   hc run --bg --name qa-Txx qa "Verify ticket T-xx against proto. Write qa-Txx.md."
+   ```
+4. **WAITING & HANDOFFS**:
+   - Wait reactively using: `hc wait <worker-name>`.
+   - Read handoffs from disk: `docs/task-plans/<task>/handoff-<layer>-T-xx.md`.
+   - Send messages to terminals using: `hc send <target> "<message>"`.
+
+---
+
+## Automatic Skill Discovery & Inventory Lookup (MANDATORY)
+
+Whenever a user presents a task or request:
+1. **Automatically consult [`docs/SKILL_INVENTORY.md`](file:///./docs/SKILL_INVENTORY.md) first** without waiting for the user to prompt it.
+2. Follow the PM *Propose, Align, then Execute* protocol:
+   - Propose the best-fit skill and step-by-step procedure.
+   - Ask for the user's opinion/approval before executing.
+   - If the user attached a specific skill, lock into that skill with the provided context and confirm the procedure.

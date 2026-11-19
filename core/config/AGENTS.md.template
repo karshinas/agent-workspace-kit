@@ -1,0 +1,55 @@
+# Project Workspace — Multi-Agent Engineering Instructions
+
+This document governs agent behavior across all AI engines (**Google Antigravity / AGY**, **Anthropic Claude Code**, and **OpenAI Codex**).
+
+---
+
+## 1. Herdr Multi-Agent Orchestration Mandate (CRITICAL)
+
+When operating under Herdr (`hc` command available in `PATH`):
+
+> [!CAUTION]
+> **STRICT BAN ON INTERNAL SUBAGENTS**:
+> - **In Google AGY**: NEVER call the `invoke_subagent` tool.
+> - **In Claude Code**: NEVER call the `Task` tool (which spawns internal `general-purpose` sub-threads).
+> - **In OpenAI Codex**: NEVER call internal background task tools.
+> 
+> **Why?** Internal subagents remain invisible to Herdr, do not appear in the Herdr GUI sidebar or Herdr Mobile, and break cross-engine quota failover.
+
+### The Required Dispatch Pattern
+Every worker (`developer`, `reviewer`, `qa`, `git-sync`) **MUST** be spawned into Herdr as an independent background terminal via shell:
+
+```bash
+# Developer slice:
+hc run --bg --name dev-T01 developer "Execute ticket T-01 per docs/task-plans/... Report completion back to tech-lead."
+
+# Reviewer:
+hc run --bg --name reviewer-T01 reviewer "Review ticket T-01 diff. Write review-T-01.md."
+
+# QA Verifier:
+hc run --bg --name qa-T01 qa "Verify ticket T-01 against proto. Write qa-T-01.md."
+```
+
+### Waiting & Synchronization
+- Wait reactively using: `hc wait <worker-name>`.
+- Read handoffs from disk: `docs/task-plans/<task>/handoff-<layer>-T-xx.md`.
+- Communicate via Herdr messaging: `hc send <target> "<message>"`.
+
+---
+
+## 2. The Disk is the Single Source of Truth
+- All progress, plan documents, and handoffs live under `docs/task-plans/<task-name>/` and `log/development/PROGRESS.md`.
+- Any engine can resume work left by any other engine at any time.
+
+---
+
+## 3. Automatic Skill Discovery & Inventory Lookup (MANDATORY)
+
+Whenever a user presents a task, feature ask, or objective:
+1. **Always consult [`docs/SKILL_INVENTORY.md`](file:///./docs/SKILL_INVENTORY.md) first** before starting work.
+2. Match the task against the 4-tier inventory (Tier 0 Product, Tier 1 Herdr Orchestration, Tier 2 App Implementation, Tier 3 Craftsmanship).
+3. If acting as or coordinating with the **PM**: Follow the *Propose, Align, then Execute* rule:
+   - Suggest the recommended skill(s) & rationale.
+   - Outline the step-by-step procedure.
+   - Explicitly ask the user for their opinion/approval before running commands or workers.
+   - If the user explicitly attached a skill, lock into that skill, outline the procedure, and confirm with the user.

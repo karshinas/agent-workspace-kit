@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<!--
+  INTAKE ANALYZER: HTML TEMPLATE
+  - Keep the CSS and section structure. Replace the {{placeholders}} and the example content.
+  - Repeat blocks marked REPEAT. Delete any example rows you don't need.
+  - Text rule: no paragraph longer than 2 lines.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{Project Name}}: Project Overview</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f7fb; --card:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e6e8ef;
+    --brand:#4f46e5; --brand-soft:#eef0ff; --ok:#16a34a; --warn:#d97706; --no:#dc2626;
+    --r:14px; --shadow:0 1px 2px rgba(16,24,40,.06),0 4px 12px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box} html{scroll-behavior:smooth}
+  body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  a{color:var(--brand);text-decoration:none}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+
+  /* nav */
+  nav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:10px 20px}
+  nav a{white-space:nowrap;padding:6px 12px;border-radius:999px;color:var(--muted);font-weight:500;font-size:14px}
+  nav a:hover{background:var(--brand-soft);color:var(--brand)}
+
+  /* hero */
+  .hero{background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#db2777);color:#fff;padding:48px 0 36px}
+  .hero h1{margin:0 0 6px;font-size:34px;letter-spacing:-.02em}
+  .hero .tag{font-size:19px;opacity:.95;max-width:760px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .chip{background:rgba(255,255,255,.18);padding:5px 12px;border-radius:999px;font-size:13px;font-weight:500}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:26px}
+  .stat{background:rgba(255,255,255,.14);border-radius:var(--r);padding:14px 16px}
+  .stat b{display:block;font-size:28px;line-height:1.1} .stat span{font-size:13px;opacity:.9}
+
+  /* sections */
+  section{padding:40px 0 8px}
+  h2{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0 0 20px}
+  h3{margin:0 0 8px;font-size:17px}
+  .grid{display:grid;gap:16px}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}
+  .id{display:inline-block;font:600 11px/1 ui-monospace,monospace;color:var(--brand);background:var(--brand-soft);padding:4px 7px;border-radius:6px;vertical-align:middle}
+  .src{color:#9aa1b1;font-size:12px}
+
+  /* 30 sec */
+  .pitch .card{border-top:4px solid var(--brand)}
+  .pitch .q{font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .pitch .a{font-size:17px;font-weight:600;margin-top:4px}
+
+  /* roles */
+  .role .avatar{font-size:34px;width:56px;height:56px;display:grid;place-items:center;background:var(--brand-soft);border-radius:16px;margin-bottom:10px}
+  .role .goal{color:var(--muted);margin:2px 0 12px}
+  .role ul{list-style:none;padding:0;margin:0 0 8px}
+  .role li{padding:3px 0;font-size:14px}
+  .role .can li::before{content:"✅ "} .role .cant li::before{content:"🚫 "}
+
+  /* modules */
+  .mod{display:flex;gap:14px;align-items:flex-start}
+  .mod .ico{font-size:26px}
+  .mod p{margin:2px 0 6px;color:var(--muted);font-size:14px}
+
+  /* journeys */
+  .journey{margin-bottom:22px}
+  .jhead{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .who{background:var(--brand-soft);color:var(--brand);font-weight:600;font-size:13px;padding:4px 10px;border-radius:999px}
+  .steps{display:flex;gap:0;overflow-x:auto;padding-bottom:6px}
+  .step{flex:0 0 190px;position:relative;padding-right:26px}
+  .step:not(:last-child)::after{content:"➜";position:absolute;right:4px;top:22px;color:#b4b9c7;font-size:18px}
+  .step .box{background:#fafbff;border:1px solid var(--line);border-radius:12px;padding:12px;height:100%}
+  .step .n{width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;margin-bottom:8px}
+  .step .do{font-weight:600;font-size:14px}
+  .step .scr{font-size:12px;color:var(--brand);margin-top:4px}
+  .step .res{font-size:13px;color:var(--muted);margin-top:4px}
+  .step.end .n{background:var(--ok)}
+  details{margin-top:12px} summary{cursor:pointer;color:var(--brand);font-weight:500;font-size:14px}
+  .mermaid{background:#fff;border-radius:10px;padding:10px;text-align:center}
+
+  /* screens */
+  .scr-card h3{display:flex;gap:8px;align-items:center}
+  .kv{font-size:13px;margin:4px 0} .kv b{color:var(--muted);font-weight:600}
+  .pill{display:inline-block;font-size:12px;background:#f1f3f8;border-radius:999px;padding:2px 9px;margin:2px 3px 2px 0}
+  .act{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:8px;padding:3px 8px;margin:3px 4px 0 0}
+
+  /* rules */
+  .rule{border-left:4px solid var(--warn);display:flex;gap:12px;align-items:flex-start}
+  .rule .ico{font-size:22px}
+
+  /* table */
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:var(--r);overflow:hidden;border:1px solid var(--line)}
+  th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+  th{background:#f8f9fc;font-size:13px;color:var(--muted)}
+  td.c,th.c{text-align:center}
+  .legend{font-size:13px;color:var(--muted);margin-top:8px}
+
+  /* parked */
+  .parked{background:#fffbeb;border:1px dashed #f59e0b}
+  .parked li{margin:4px 0}
+
+  footer{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}
+  @media print{nav{display:none} .card{break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<!-- ================= HERO ================= -->
+<header class="hero">
+  <div class="wrap">
+    <h1>{{🛍️ Project Name}}</h1>
+    <div class="tag">{{One line: what it is, for whom, and why}}</div>
+    <div class="chips">
+      <span class="chip">🌐 Web</span><span class="chip">📱 Mobile</span><span class="chip">🛠️ Admin panel</span>
+      <span class="chip">📄 Source: {{brief.pdf · Figma "App v2"}}</span><span class="chip">📅 {{YYYY-MM-DD}}</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>{{3}}</b><span>👥 Roles</span></div>
+      <div class="stat"><b>{{6}}</b><span>📦 Modules</span></div>
+      <div class="stat"><b>{{24}}</b><span>🖥️ Screens</span></div>
+      <div class="stat"><b>{{8}}</b><span>🧭 Journeys</span></div>
+      <div class="stat"><b>{{5}}</b><span>🔌 Integrations</span></div>
+    </div>
+  </div>
+</header>
+
+<nav><div class="wrap">
+  <a href="#pitch">⚡ 30 sec</a><a href="#roles">👥 Roles</a><a href="#map">🗺️ Big picture</a>
+  <a href="#journeys">🧭 Journeys</a><a href="#screens">🖥️ Screens</a><a href="#rules">💡 Good to know</a>
+  <a href="#connect">🔌 Connections</a><a href="#access">🔑 Who can do what</a><a href="#glossary">📖 Glossary</a><a href="#parked">🅿️ Parked</a>
+</div></nav>
+
+<main class="wrap">
+
+<!-- ================= 30 SECONDS ================= -->
+<section id="pitch" class="pitch">
+  <h2>⚡ The project in 30 seconds</h2>
+  <p class="sub">Read this, and you know what we're building.</p>
+  <div class="grid g3">
+    <div class="card"><div class="q">❓ What</div><div class="a">{{An online store for handmade furniture}}</div></div>
+    <div class="card"><div class="q">👥 Who</div><div class="a">{{Customers, store admin, delivery staff}}</div></div>
+    <div class="card"><div class="q">🎯 Why</div><div class="a">{{Sell directly without marketplaces}}</div></div>
+  </div>
+</section>
+
+<!-- ================= ROLES ================= -->
+<section id="roles">
+  <h2>👥 Meet the roles</h2>
+  <p class="sub">Everyone who uses the system, and what they can do.</p>
+  <div class="grid g3">
+    <!-- REPEAT per role -->
+    <div class="card role">
+      <div class="avatar">🛒</div>
+      <h3>{{Customer}} <span class="id">ROLE-CUSTOMER</span></h3>
+      <div class="goal">🎯 {{Wants to find and buy products fast}}</div>
+      <ul class="can"><li>{{Browse & search}}</li><li>{{Place orders}}</li><li>{{Track delivery}}</li></ul>
+      <ul class="cant"><li>{{Edit products}}</li></ul>
+    </div>
+    <!-- /REPEAT -->
+  </div>
+</section>
+
+<!-- ================= BIG PICTURE ================= -->
+<section id="map">
+  <h2>🗺️ The big picture</h2>
+  <p class="sub">The main building blocks of the product.</p>
+  <div class="grid g3">
+    <!-- REPEAT per module -->
+    <div class="card mod">
+      <div class="ico">🔐</div>
+      <div><h3>{{Account}} <span class="id">MOD-01</span></h3>
+        <p>{{Sign up, log in, manage profile}}</p>
+        <span class="pill">{{4 screens}}</span><span class="pill">👥 {{All roles}}</span></div>
+    </div>
+    <!-- /REPEAT -->
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>🧭 How the screens connect</h3>
+    <pre class="mermaid">
+flowchart LR
+  Login["🔐 Login"] --> Home["🏠 Home"]
+  Home --> Shop["🛍️ Shop"] --> Product["📦 Product"] --> Cart["🛒 Cart"] --> Checkout["💳 Checkout"]
+  Home --> Orders["📋 My Orders"]
+    </pre>
+  </div>
+</section>
+
+<!-- ================= JOURNEYS ================= -->
+<section id="journeys">
+  <h2>🧭 User journeys</h2>
+  <p class="sub">Step by step: what each person does to get things done.</p>
+
+  <!-- REPEAT per journey -->
+  <div class="card journey">
+    <div class="jhead">
+      <span class="id">FLOW-01</span><h3 style="margin:0">{{Customer places an order}}</h3>
+      <span class="who">🛒 {{Customer}}</span>
+    </div>
+    <div class="steps">
+      <div class="step"><div class="box"><div class="n">1</div><div class="do">{{Opens the app}}</div><div class="scr">🖥️ {{SCR-05 Home}}</div><div class="res">{{Sees featured items}}</div></div></div>
+      <div class="step"><div class="box"><div class="n">2</div><div class="do">{{Adds to cart}}</div><div class="scr">🖥️ {{SCR-07 Product}}</div><div class="res">{{Cart count +1}}</div></div></div>
+      <div class="step"><div class="box"><div class="n">3</div><div class="do">{{Pays}}</div><div class="scr">🖥️ {{SCR-09 Checkout}}</div><div class="res">{{Payment via Stripe}}</div></div></div>
+      <div class="step end"><div class="box"><div class="n">✓</div><div class="do">{{Order placed}}</div><div class="scr">🖥️ {{SCR-10 Confirmation}}</div><div class="res">{{Email sent}}</div></div></div>
+    </div>
+    <details><summary>Show as a diagram</summary>
+      <pre class="mermaid">
+flowchart LR
+  A["Home"] --> B["Product"] --> C["Cart"] --> D["Checkout"] --> E["✅ Order placed"]
+      </pre>
+    </details>
+  </div>
+  <!-- /REPEAT -->
+</section>
+
+<!-- ================= SCREENS ================= -->
+<section id="screens">
+  <h2>🖥️ Screens</h2>
+  <p class="sub">Every screen at a glance.</p>
+  <div class="grid g3">
+    <!-- REPEAT per screen -->
+    <div class="card scr-card">
+      <h3>{{Login}} <span class="id">SCR-01</span></h3>
+      <div class="kv"><b>Purpose:</b> {{Sign in to the account}}</div>
+      <div class="kv"><b>Used by:</b> <span class="pill">🛒 Customer</span><span class="pill">🛠️ Admin</span></div>
+      <div class="kv"><b>Fields:</b> <span class="pill">{{Email*}}</span><span class="pill">{{Password*}}</span></div>
+      <div class="kv"><b>Actions:</b> <span class="act">{{Login → Home}}</span><span class="act">{{Forgot password → SCR-03}}</span></div>
+      <div class="src">{{source: login.html}}</div>
+    </div>
+    <!-- /REPEAT -->
+  </div>
+</section>
+
+<!-- ================= RULES ================= -->
+<section id="rules">
+  <h2>💡 Good to know</h2>
+  <p class="sub">The rules the system must follow.</p>
+  <div class="grid g2">
+    <!-- REPEAT per rule -->
+    <div class="card rule"><div class="ico">⚠️</div>
+      <div><b>{{Orders can't be cancelled after dispatch}}</b> <span class="id">BR-01</span><div class="src">{{Applies to FLOW-03 · source p.6}}</div></div></div>
+    <!-- /REPEAT -->
+  </div>
+  <!-- Include only if the source has statuses -->
+  <div class="card" style="margin-top:16px">
+    <h3>🔄 {{Order}} status lifecycle</h3>
+    <pre class="mermaid">
+stateDiagram-v2
+  [*] --> Pending
+  Pending --> Confirmed
+  Confirmed --> Shipped
+  Shipped --> Delivered
+  Pending --> Cancelled
+    </pre>
+  </div>
+</section>
+
+<!-- ================= CONNECTIONS ================= -->
+<section id="connect">
+  <h2>🔌 Connections</h2>
+  <p class="sub">Outside services and notifications.</p>
+  <div class="grid g3">
+    <!-- REPEAT -->
+    <div class="card"><h3>💳 {{Stripe}} <span class="id">INT-01</span></h3><div class="kv">{{Takes payments at checkout}}</div></div>
+    <div class="card"><h3>📧 {{Email}} <span class="id">INT-02</span></h3><div class="kv">{{Order confirmation, password reset}}</div></div>
+    <!-- /REPEAT -->
+  </div>
+</section>
+
+<!-- ================= ACCESS MATRIX ================= -->
+<section id="access">
+  <h2>🔑 Who can do what</h2>
+  <p class="sub">Quick check of permissions.</p>
+  <table>
+    <thead><tr><th>Feature</th><th class="c">🛒 {{Customer}}</th><th class="c">🛠️ {{Admin}}</th><th class="c">🚚 {{Delivery}}</th></tr></thead>
+    <tbody>
+      <tr><td>{{Place order}}</td><td class="c">✅</td><td class="c">❌</td><td class="c">❌</td></tr>
+      <tr><td>{{Manage products}}</td><td class="c">❌</td><td class="c">✅</td><td class="c">❌</td></tr>
+      <tr><td>{{View orders}}</td><td class="c">👁</td><td class="c">✅</td><td class="c">👁</td></tr>
+    </tbody>
+  </table>
+  <div class="legend">✅ can do · 👁 view only · ❌ no access</div>
+</section>
+
+<!-- ================= GLOSSARY ================= -->
+<section id="glossary">
+  <h2>📖 Glossary</h2>
+  <p class="sub">Project words in plain English.</p>
+  <table>
+    <thead><tr><th style="width:25%">Term</th><th>Meaning</th></tr></thead>
+    <tbody><tr><td><b>{{SKU}}</b></td><td>{{Unique code for each product variant}}</td></tr></tbody>
+  </table>
+</section>
+
+<!-- ================= PARKED ================= -->
+<section id="parked">
+  <h2>🅿️ Parked for next stage</h2>
+  <p class="sub">Doubts noticed while reading. The gap analysis handles these.</p>
+  <div class="card parked">
+    <ul>
+      <li><span class="id">P-01</span> {{Can guests check out without an account?}} <span class="src">→ FLOW-01</span></li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>Generated by <b>intake-analyzer</b> · Stage 01 of the SDLC chain · Details: <code>01-requirements-understanding.md</code></footer>
+
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",flowchart:{curve:"basis"}});</script>
+</body>
+</html>
