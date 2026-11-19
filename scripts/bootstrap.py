@@ -29,8 +29,6 @@ HERDR_TEMPLATES_DIR = Path.home() / ".config" / "herdr-core" / "templates"
 RETIRED_SKILLS = {
     "plan-first-development": "design-driven-development",
     "ticket-driven-development": "design-driven-development",
-    "daily-standup": "status-update",
-    "module-code-review": "review-driven-optimization",
 }
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 # Optional skill groups; "ui" is skipped automatically when the map finds no frontend.

@@ -71,8 +71,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (proj / ".claude" / "skills" / "web-rules" / "SKILL.md").exists(), "project skills mirrored to Claude"
     assert "web-rules will not load: unquoted" in out, "bad frontmatter is reported"
 
-    (proj / ".agents" / "skills" / "daily-standup").mkdir()
-    assert "retired: 'daily-standup'" in run(proj, home, "--update"), "retired skills flagged"
+    (proj / ".agents" / "skills" / "plan-first-development").mkdir()
+    assert "retired: 'plan-first-development'" in run(proj, home, "--update"), "retired skills flagged"
 
 sys.path.insert(0, str(BOOTSTRAP.parent))
 from bootstrap import CORE_SKILLS, frontmatter_problem  # noqa: E402

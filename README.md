@@ -79,7 +79,7 @@ Then, in any session: `@agent-architect: finish setting up this repo`. It review
 ```
 agent-workspace-kit/
 ├── core/
-│   ├── skills/       # 48 skills (Tiers 0, 1, 3); see core/config/SKILL_INVENTORY.md
+│   ├── skills/       # 50 skills (Tiers 0, 1, 3); see core/config/SKILL_INVENTORY.md
 │   ├── templates/    # Herdr role templates
 │   └── config/       # roles.json, AGENTS/CLAUDE/GEMINI templates, SKILL_INVENTORY.md
 └── scripts/

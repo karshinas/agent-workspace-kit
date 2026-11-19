@@ -14,12 +14,14 @@
 | Feature across layers or sessions, with a team | `design-driven-development` |
 | Work on a Jira ticket | `jira-work` (then `jira-test` after merge) |
 | Review my branch before a PR | `review` |
+| Review a module, report only (one agent) | `module-code-review` |
 | Audit / clean up / optimize a whole module | `review-driven-optimization` |
 | Where is X / what files make up a module | `codebase-map` (`--module <name>`) |
 | Map every file of a module, imports traced | `module-codebase-inventory` |
 | Check a running screen against the design | `verify-ui` |
 | Create or sync a branch | `sync-branch` (+ `check-migrations` if migrations changed) |
-| Daily status / standup / branch summary | `status-update` |
+| Daily standup | `daily-standup` |
+| Branch summary / status update | `status-update` |
 | Set up a repo, Jira, Figma or this kit | `repo-setup`, `jira-setup`, `figma-setup`, `agent-architect` |
 | Something is broken | `debugging-and-error-recovery` |
 
@@ -50,6 +52,8 @@
 | `codebase-map` | Workspace map: apps, modules, UI → API → DB links; hooks keep it fresh | `docs/codebase-map.{md,json,html}` |
 | `module-codebase-inventory` | Every file of a module, by name + import tracing | `00-inventory.md` |
 | `verify-ui` | Design match, journeys, real vs. mock data, network → QA report | `qa-<ticket>.md` + screenshots |
+| `module-code-review` | Report-only module review by one agent (four pillars), no code changes | `docs/reviews/<module>/module-review.md` |
+| `daily-standup` | Today's standup from git, after yesterday's update | `log/standup-<date>.md` |
 | `sync-branch` · `check-migrations` | Safe branch create/sync; migration numbering vs. base | Clean branch / verdict |
 | `status-update` | Standup or branch summary from git | Slack-ready update |
 
