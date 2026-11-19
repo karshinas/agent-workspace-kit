@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review the actual diff on the current branch against the base branch — correctness, regressions, security, migration safety, test coverage — and give a merge verdict. Independent review: read the diff fresh and don't assume the implementation is right. Use before a PR, after a worker finishes, or when asked "review my branch". For a whole module audit use `review-driven-optimization`.
+description: Review the actual diff on the current branch against the base branch — correctness, regressions, security, migration safety, test coverage — and give a merge verdict. Independent review, so read the diff fresh and don't assume the implementation is right. Use before a PR, after a worker finishes, or when asked "review my branch". For a whole module audit use `review-driven-optimization`.
 ---
 
 # Review the branch

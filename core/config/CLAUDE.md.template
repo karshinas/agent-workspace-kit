@@ -3,4 +3,4 @@
 ## Claude Code notes
 
 - Under Herdr, never use the `Task`/`Agent` tool for workers; dispatch with `hc run --bg` (see `herdr-protocol`).
-- Skills live in `.claude/skills/` (symlinks to `.agents/skills/`). Edit the `.agents/skills/` copy.
+- Skills in `.claude/skills/` are copies of `.agents/skills/`. Edit the `.agents/skills/` copy, then rerun `agentkit` to re-mirror.

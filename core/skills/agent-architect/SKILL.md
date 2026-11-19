@@ -57,7 +57,7 @@ For each frontend/backend app (and each DB package) in the map, pick its two or 
 1. **`<app>-rules`** (e.g. `admin-web-rules`, `api-rules`): the architecture, the invariants and the silent traps. Each rule cites a real file as its example.
 2. **`<app>-new-module`**: the project's own ordered steps for adding a module across layers, e.g. permission → table → migration → route → API client → page → tests. Give the exact paths, following the map's layout, and the exact commands, taken from the app's `commands`.
 
-Keep each under ~150 lines. Add `.claude/skills/<name>` symlinks (`ln -s ../../.agents/skills/<name>`) and list them in the Tier 2 section of `docs/SKILL_INVENTORY.md`. Then run `MAP --ack`.
+Keep each under ~150 lines. Rerun the bootstrapper (no flags) to mirror them into `.claude/skills/` and to validate their frontmatter, and list them in the Tier 2 section of `docs/SKILL_INVENTORY.md`. Then run `MAP --ack`.
 
 ## Step R · `--refresh` (when the map shows Needs review)
 
@@ -72,7 +72,7 @@ Keep each under ~150 lines. Add `.claude/skills/<name>` symlinks (`ln -s ../../.
 ## Step 4 · Verify and report
 
 - `python3 -m json.tool .agents/roles.json >/dev/null`; `command -v claude agy codex hc`.
-- `ls -l .claude/skills | head` shows symlinks; no `{{` is left in `AGENTS.md`; `MAP --check` exits 0.
+- The bootstrap output has no `WARNING: … will not load`; `.claude/skills` and `.agents/skills` list the same skills; no `{{` is left in `AGENTS.md`; `MAP --check` exits 0.
 - Report:
   - apps found and the Tier 2 skills written;
   - skipped skill groups;

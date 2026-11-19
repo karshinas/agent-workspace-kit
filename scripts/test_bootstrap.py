@@ -37,8 +37,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "`develop`" in agents_md, "base branch from origin/HEAD"
     assert "pnpm lint && pnpm test" in agents_md, "check commands from package.json"
     assert "{{" not in agents_md, "placeholders filled"
-    link = proj / ".claude" / "skills" / "review"
-    assert link.is_symlink() and (link / "SKILL.md").exists(), ".claude/skills symlinks resolve"
+    claude_copy = proj / ".claude" / "skills" / "interview-me"
+    assert claude_copy.is_dir() and not claude_copy.is_symlink() and (claude_copy / "SKILL.md").exists(), "real copies for Claude"
+    assert sorted(x.name for x in (proj / ".claude" / "skills").iterdir()) == sorted(x.name for x in (proj / ".agents" / "skills").iterdir())
     assert not list(proj.rglob("__pycache__")), "no pycache copied"
     assert (home / ".config" / "herdr-core" / "templates" / "pm.md").exists(), "herdr templates"
     assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
@@ -63,7 +64,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert skill.read_text() != "local edit", "--update refreshes kit skills"
     assert (proj / "AGENTS.md").read_text() == "project-owned", "--update never touches project files"
 
+    tier2 = proj / ".agents" / "skills" / "web-rules"
+    tier2.mkdir()
+    (tier2 / "SKILL.md").write_text("---\nname: web-rules\ndescription: Rules: bad yaml\n---\n")
+    out = run(proj, home)
+    assert (proj / ".claude" / "skills" / "web-rules" / "SKILL.md").exists(), "project skills mirrored to Claude"
+    assert "web-rules will not load: unquoted" in out, "bad frontmatter is reported"
+
     (proj / ".agents" / "skills" / "daily-standup").mkdir()
     assert "retired: 'daily-standup'" in run(proj, home, "--update"), "retired skills flagged"
+
+sys.path.insert(0, str(BOOTSTRAP.parent))
+from bootstrap import CORE_SKILLS, frontmatter_problem  # noqa: E402
+bad = {p.name: frontmatter_problem(p) for p in CORE_SKILLS.iterdir() if p.is_dir() and frontmatter_problem(p)}
+assert not bad, bad
 
 print("bootstrap self-check: OK")

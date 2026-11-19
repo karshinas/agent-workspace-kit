@@ -4,7 +4,7 @@
 Usage: agentkit [target=.] [--update] [--skip jira,figma,ui]
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
-Installs kit skills into <target>/.agents/skills (with .claude/skills symlinks), the
+Installs kit skills into <target>/.agents/skills (mirrored as real copies in .claude/skills), the
 roles.json failover matrix, Herdr templates, governance files and the skill inventory,
 then maps the workspace (docs/codebase-map.*) and installs the git hooks that keep the map fresh.
 Project-owned files are never overwritten; --update refreshes kit skills and templates only.
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -134,16 +135,37 @@ def install_tree(src: Path, dest: Path, update: bool) -> str:
     return "installed"
 
 
-def link_claude_skill(claude_skills: Path, name: str, update: bool) -> None:
-    link = claude_skills / name
-    target = Path("..") / ".." / ".agents" / "skills" / name
-    if link.is_symlink():
-        return
-    if link.exists():
-        if not update:
-            return  # an old real copy; --update converts it to a symlink
-        shutil.rmtree(link)
-    link.symlink_to(target, target_is_directory=True)
+def mirror_claude_skills(agents_skills: Path, claude_skills: Path) -> None:
+    """.agents/skills is the source (Codex, Antigravity); Claude Code gets real copies, since it can
+    miss symlinked skills in /skills and in its suggestions. Every run re-mirrors, so edit .agents/skills."""
+    for skill in sorted(p for p in agents_skills.iterdir() if p.is_dir()):
+        dest = claude_skills / skill.name
+        if dest.is_symlink() or dest.is_file():
+            dest.unlink()
+        elif dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(skill, dest, ignore=IGNORE)
+
+
+def frontmatter_problem(skill: Path) -> str | None:
+    """Catches what makes engines silently drop a skill: no frontmatter, a name that isn't the folder
+    name, no description, or an unquoted ': ' (invalid YAML). shortcut: not a full YAML parser."""
+    try:
+        text = (skill / "SKILL.md").read_text()
+    except OSError:
+        return "no SKILL.md"
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if not m:
+        return "no --- frontmatter --- block"
+    fields = dict(re.findall(r"^(\w[\w-]*):[ \t]*(.*)$", m.group(1), re.M))
+    if fields.get("name", "").strip("'\" ") != skill.name:
+        return f"name is '{fields.get('name')}', must be '{skill.name}'"
+    desc = fields.get("description", "")
+    if not desc.strip("'\" "):
+        return "empty description"
+    if desc[:1] not in "'\"|>" and ": " in desc:
+        return "unquoted ': ' in description (invalid YAML); quote it or reword"
+    return None
 
 
 def install_templates(update: bool) -> int:
@@ -184,10 +206,13 @@ def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
     results = {"installed": 0, "kept": 0}
     for skill in sorted(p for p in CORE_SKILLS.iterdir() if p.is_dir() and p.name not in skipped):
         results[install_tree(skill, agents_skills / skill.name, update)] += 1
-        link_claude_skill(claude_skills, skill.name, update)
+    mirror_claude_skills(agents_skills, claude_skills)
     print(f"[4/7] Skills: {results['installed']} installed, {results['kept']} already present "
-          f"(.agents/skills, symlinked from .claude/skills)"
+          f"(.agents/skills for Codex/Antigravity, copied to .claude/skills for Claude)"
           + (f"; skipped {', '.join(sorted(skip))}: {', '.join(sorted(skipped))}" if skipped else ""))
+    for skill in sorted(p for p in agents_skills.iterdir() if p.is_dir()):
+        if (problem := frontmatter_problem(skill)):
+            print(f"      WARNING: .agents/skills/{skill.name} will not load: {problem}")
     if update:
         for old, new in RETIRED_SKILLS.items():
             if (agents_skills / old).exists() or (claude_skills / old).exists():
