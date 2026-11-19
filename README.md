@@ -66,7 +66,7 @@ The bootstrapper:
 2. Registers the Herdr templates in `~/.config/herdr-core/templates/`.
 3. Maps the workspace into `docs/codebase-map.{md,json,html}` and installs git hooks (pre-commit, post-merge, post-checkout) that keep the map fresh.
 4. Copies the kit skills to `.agents/skills/` (read by Codex and Antigravity) and mirrors them as real folders into `.claude/skills/` (read by Claude Code, which can miss symlinked skills). Edit only `.agents/skills/`; every `agentkit` run re-mirrors and warns about any skill whose frontmatter won't load. UI skills are skipped when there's no frontend.
-5. Installs `.agents/roles.json`.
+5. Installs `.agents/roles.json` and `.agents/hooks.json` with an Antigravity lifecycle hook that automatically grants sandbox bypass for Herdr CLI (`hc`) commands.
 6. Creates `AGENTS.md` (Project facts, apps and Ownership pre-filled from the map), `CLAUDE.md` and `GEMINI.md`. Both of the last two import `AGENTS.md`.
 7. Creates `docs/SKILL_INVENTORY.md`.
 

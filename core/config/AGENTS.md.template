@@ -44,6 +44,8 @@ Before starting any task, match it against [`docs/SKILL_INVENTORY.md`](docs/SKIL
 When `hc` is on `PATH`, follow the `herdr-protocol` skill. The one rule that never bends:
 
 > **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks). Every worker is a Herdr terminal: `hc run --bg --name <name> <role> "<brief>"`. In-process subagents are invisible in the Herdr GUI/mobile and break engine failover.
+> **Herdr sandbox bypass**: `hc` requires host Unix socket access (`/run/user/...`, `~/.local/state/herdr-core`). Commands calling `hc` must be executed with sandbox bypass (`BypassSandbox: true`).
+> **No silent role substitution:** If `hc` dispatch fails (e.g. sandbox permissions, socket error, daemon offline), never silently take over the worker's role or run their tasks yourself. Stop, report the dispatch failure to the user, and ask for explicit approval before assuming the role.
 
 ## 4. The disk is the memory
 

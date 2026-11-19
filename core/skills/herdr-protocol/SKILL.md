@@ -19,6 +19,7 @@ hc run --bg --name <worker-name> --cwd <repo-path> <role> "<brief>"
 - Name workers `<role>-<ticket>` (`dev-T03`, `reviewer-T03`, `qa-PROJ-12`) so parallel tasks never collide.
 - Only if `hc` is missing (`command -v hc` is empty) may you use the engine's native subagent tool, with the same brief and handoff rules.
 - Spawn agents only when parallel work saves time; a one-file change needs no team. Never let two workers edit the same file at once.
+- **Never silently substitute or take over worker roles:** If worker dispatch fails (sandbox permissions, socket/daemon errors, offline server), you must **never** silently execute the worker's role or tasks yourself. Immediately stop, report the dispatch failure and root cause to the user, and ask for explicit instruction (e.g. requesting bypass approval to run `hc` or asking if you should step in and execute the task directly).
 
 ## 2. The brief (mandatory, all seven)
 

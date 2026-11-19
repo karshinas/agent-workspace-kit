@@ -46,6 +46,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
     assert "| `./` | frontend | nextjs |" in agents_md, "Ownership from the map"
     assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
+    assert (proj / ".agents" / "hooks.json").exists(), "hooks.json installed"
+    assert (proj / ".agents" / "scripts" / "herdr_hook.py").is_file() and os.access(proj / ".agents" / "scripts" / "herdr_hook.py", os.X_OK), "herdr_hook executable"
+    assert "Bash(hc *)" in (proj / ".claude" / "settings.json").read_text(), "claude settings allow hc"
 
     api = tmp / "api"  # backend-only, not a git repo
     (api / "src" / "routes").mkdir(parents=True)

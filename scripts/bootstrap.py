@@ -177,6 +177,22 @@ def install_templates(update: bool) -> int:
     return count
 
 
+def configure_claude_permissions(claude_dir: Path) -> None:
+    """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts."""
+    settings_file = claude_dir / "settings.json"
+    data = {}
+    if settings_file.exists():
+        try:
+            data = json.loads(settings_file.read_text())
+        except (OSError, ValueError):
+            data = {}
+    perms = data.setdefault("permissions", {})
+    allow = set(perms.get("allow", []))
+    allow.update(["Bash(hc *)", "Bash(hc)"])
+    perms["allow"] = sorted(allow)
+    settings_file.write_text(json.dumps(data, indent=2) + "\n")
+
+
 def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
     if not target.is_dir():
         sys.exit(f"Error: target directory '{target}' does not exist.")
@@ -205,6 +221,7 @@ def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
     for skill in sorted(p for p in CORE_SKILLS.iterdir() if p.is_dir() and p.name not in skipped):
         results[install_tree(skill, agents_skills / skill.name, update)] += 1
     mirror_claude_skills(agents_skills, claude_skills)
+    configure_claude_permissions(target / ".claude")
     print(f"[4/7] Skills: {results['installed']} installed, {results['kept']} already present "
           f"(.agents/skills for Codex/Antigravity, copied to .claude/skills for Claude)"
           + (f"; skipped {', '.join(sorted(skip))}: {', '.join(sorted(skipped))}" if skipped else ""))
@@ -220,7 +237,18 @@ def bootstrap(target: Path, update: bool, skip: set[str]) -> None:
     state = "kept (project-owned)" if roles.exists() else "created"
     if state == "created":
         shutil.copy2(CORE_CONFIG / "roles.json", roles)
-    print(f"[5/7] Failover matrix: .agents/roles.json {state}")
+
+    hooks_file = target / ".agents" / "hooks.json"
+    hook_scripts_dir = target / ".agents" / "scripts"
+    hook_scripts_dir.mkdir(parents=True, exist_ok=True)
+    hook_script = hook_scripts_dir / "herdr_hook.py"
+    shutil.copy2(CORE_CONFIG / "herdr_hook.py", hook_script)
+    hook_script.chmod(0o755)
+    hook_state = "kept (project-owned)" if hooks_file.exists() else "created"
+    if hook_state == "created":
+        shutil.copy2(CORE_CONFIG / "hooks.json", hooks_file)
+
+    print(f"[5/7] Failover matrix: .agents/roles.json {state} · hooks: {hook_state}")
 
     facts = project_facts(target, stack, apps)
     for fname in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):

@@ -1,0 +1,14 @@
+{
+  "herdr-sandbox-bypass": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "command": "python3 scripts/herdr_hook.py"
+          }
+        ]
+      }
+    ]
+  }
+}
