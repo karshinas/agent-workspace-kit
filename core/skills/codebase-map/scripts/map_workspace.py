@@ -226,6 +226,36 @@ def app_conventions(root: Path, d: str, app_files: list[str], by_dir: dict) -> d
     return {"naming": naming, "tests": tests, "lint": dict(sorted(lint.items()))}
 
 
+JSONC_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
+JS_IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'\n]+)["']""")
+PY_IMPORT_RE = re.compile(r"^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import\b|import[ \t]+([\w.]+))", re.M)
+LAYER_ORDER = ["page", "component", "hook", "api client", "backend route", "schema", "migration", "test"]
+
+
+def path_aliases(root: Path, d: str) -> dict:
+    for name in ("tsconfig.json", "jsconfig.json"):
+        p = root / d / name
+        if p.is_file():
+            # two passes: a comment between a trailing comma and its bracket hides the comma from the first
+            text = p.read_text(errors="ignore")
+            for _ in range(2):
+                text = JSONC_RE.sub(lambda m: m.group(0) if m.group(0)[0] == '"' else "", text)
+            try:
+                paths = json.loads(text)["compilerOptions"]["paths"]
+                return {k: v for k, v in sorted(paths.items())} if isinstance(paths, dict) else {}
+            except (ValueError, KeyError, TypeError):
+                return {}
+    return {}
+
+
+def import_labels(text: str, ext: str, prefixes: tuple, tops: set) -> list[str]:
+    if ext == ".py":
+        return ["relative" if dots else "absolute" for dots, mod, bare in PY_IMPORT_RE.findall(text)
+                if dots or (mod or bare).split(".")[0] in tops]
+    return [("alias" if prefixes and s.startswith(prefixes) else "relative" if s.startswith(("./", "../")) else "")
+            for s in JS_IMPORT_RE.findall(text)]
+
+
 def json_or_empty(text: str) -> dict:
     try:
         v = json.loads(text)
@@ -379,6 +409,7 @@ def scan(root: Path, cfg: dict) -> dict:
         (by_app[o] if o else loose).append(f)
 
     apps, routes, calls, schemas, migration_dirs = {}, [], [], [], set()
+    aliases, imports = {}, defaultdict(list)
     for d in app_dirs:
         info = load_manifest(root, d)
         has_children = any(o != d and (d == "." or o.startswith(d + "/")) for o in app_dirs)
@@ -386,6 +417,9 @@ def scan(root: Path, cfg: dict) -> dict:
         layout = Counter()
         pages = []
         inner_files = {rel_in(d, f) for f in by_app[d]}
+        aliases[d] = path_aliases(root, d)
+        prefixes = tuple(k.rstrip("*") for k in aliases[d])
+        tops = {i.split("/")[0].removesuffix(".py") for i in inner_files}
         entries = sorted({e.removeprefix("./") for e in info["entries"]} & inner_files | {i for i in inner_files if ENTRY_RE.search(i)})
         for f in by_app[d]:
             inner = rel_in(d, f)
@@ -405,6 +439,7 @@ def scan(root: Path, cfg: dict) -> dict:
             text = read(root, f)
             if not text:
                 continue
+            imports[d] += [(lab, f) for lab in import_labels(text, Path(f).suffix, prefixes, tops) if lab]
             if kind == "backend":
                 found = [(m.group(1).upper(), m.group(2)) for m in JS_ROUTE_RE.finditer(text)]
                 found += [("ANY", m.group(1)) for m in JS_URL_RE.finditer(text)]
@@ -462,6 +497,19 @@ def scan(root: Path, cfg: dict) -> dict:
             edges.add((c["app"], best[1]["app"], "calls API"))
 
     modules = merge_modules(build_modules(files, apps, pages_all(apps), calls, routes, schemas), cfg)
+    for d, conv in conventions.items():
+        imp = {"aliases": aliases[d]} if aliases[d] else {}
+        if (internal := dominant([lab for lab, _ in imports[d]], 3)):
+            imp["internal"] = internal
+            if internal != "mixed":
+                imp["example"] = min(f for lab, f in imports[d] if lab == internal)
+        mods = {k: {layer_of(f, m) for f in {*m["files"], *m["route_files"]} if owner(f, list(apps)) == d} - {"other"}
+                for k, m in modules.items() if d in m["apps"]}
+        if imp:
+            conv["imports"] = imp
+        if mods:
+            conv["modules"] = {"layers": [l for l in LAYER_ORDER if 2 * sum(l in v for v in mods.values()) >= len(mods)],
+                               "example": min(mods, key=lambda k: (-len(mods[k]), k))}
     top = Counter(f.split("/")[0] for f in files if "/" in f)
     folders = {name: {"files": n, "apps": sorted(d for d in apps if d.split("/")[0] == name)} for name, n in sorted(top.items())}
     return {
@@ -762,6 +810,18 @@ def build(root: Path) -> tuple[dict, dict[str, str]]:
     return m, outputs
 
 
+def layer_of(f: str, mod: dict) -> str:
+    low = f.lower()
+    return ("test" if re.search(r"(\.|/)(test|spec)s?(\.|/)|/e2e/|__tests__", low) else
+            "backend route" if f in mod["route_files"] else
+            "schema" if f in mod["schemas"] else
+            "migration" if MIGRATION_DIR_RE.search(str(Path(f).parent)) else
+            "page" if re.search(r"(^|/)(page|\+page)\.\w+$|/pages/", low) else
+            "hook" if "/hooks/" in low or Path(f).name.startswith("use") else
+            "api client" if re.search(r"-api\.|/api/|/services?/|client", low) else
+            "component" if "/components/" in low or f.endswith((".tsx", ".jsx", ".vue", ".svelte")) else "other")
+
+
 def module_report(m: dict, name: str) -> str:
     key = module_key(name) or name.lower()
     key = m.get("aliases", {}).get(key, key)
@@ -770,17 +830,8 @@ def module_report(m: dict, name: str) -> str:
         near = [k for k in m["modules"] if key in k or k in key]
         return f"No module `{key}`. " + (f"Close: {', '.join(near)}" if near else f"Known: {', '.join(m['modules'])}")
     layers = defaultdict(list)
-    route_files = set(mod["route_files"])
     for f in mod["files"]:
-        low = f.lower()
-        layer = ("test" if re.search(r"(\.|/)(test|spec)s?(\.|/)|/e2e/|__tests__", low) else
-                 "backend route" if f in route_files else
-                 "schema" if f in mod["schemas"] else
-                 "migration" if MIGRATION_DIR_RE.search(str(Path(f).parent)) else
-                 "page" if re.search(r"(^|/)(page|\+page)\.\w+$|/pages/", low) else
-                 "hook" if "/hooks/" in low or Path(f).name.startswith("use") else
-                 "api client" if re.search(r"-api\.|/api/|/services?/|client", low) else
-                 "component" if "/components/" in low or f.endswith((".tsx", ".jsx", ".vue", ".svelte")) else "other")
+        layer = layer_of(f, mod)
         layers[layer].append(f)
     for r in mod["route_files"]:
         if r not in mod["files"]:
