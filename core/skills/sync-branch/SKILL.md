@@ -34,20 +34,20 @@ When multiple sessions or tasks run simultaneously, **never switch branches in t
 2. **Execute within Worktree:** Set `--cwd <repo>/.worktrees/<task>` for all Herdr worker terminals (`lead-<task>`, `dev-<task>-Txx`, etc.).
 3. **Clean up upon completion/merge:** follow the Worktree Removal subsection below.
 
+**Stop and report, don't resolve**, when:
+- two branches added migrations with the same number (`migration-numbering`),
+- the conflict touches a schema, an API shape or auth config,
+- you can't be certain which side is correct.
+
 ### Worktree Removal
 
 Run from the main repo root, after every terminal of the task is gone.
 
 1. `hc ls --label task=<task>`: no live terminal other than you has its `cwd` inside `.worktrees/<task>`. Otherwise stop.
 2. `git -C .worktrees/<task> status --porcelain --ignored` is empty. If anything is listed (especially `docs/task-plans/`), stop and report it. Never delete it (`git worktree remove` silently deletes ignored files).
-3. `git -C .worktrees/<task> log @{u}..HEAD` prints nothing. If it prints commits, or errors because there is no upstream, stop.
+3. `git -C .worktrees/<task> fetch --prune`, then `git -C .worktrees/<task> log HEAD --not --remotes` prints nothing. If it prints commits (a squash-merged PR does: the user decides, never `-D`), or the command errors, stop and report.
 4. `git worktree remove .worktrees/<task>` (never `--force`), then `git worktree prune`, then `git worktree list`.
 5. Only after the user reports the PR merged: `git branch -d feature/<task>` (never `-D`).
-
-**Stop and report, don't resolve**, when:
-- two branches added migrations with the same number (`migration-numbering`),
-- the conflict touches a schema, an API shape or auth config,
-- you can't be certain which side is correct.
 
 ## 3. After a clean merge
 
