@@ -4,6 +4,7 @@
 import json
 import shlex
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -264,6 +265,105 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Initiating context rotation for worker 'tech-lead' (Role: tech-lead)" in rotate_out
     assert "[DRY-RUN] Context rotation simulation" in rotate_out
     assert "Hard-Halt Fail-Safe       : Armed" in rotate_out
+
+    # Rotate with a fake `hc` first on PATH (logs argv, serves canned `get --json`); the real hc is never called
+    ROTATE = Path(__file__).resolve().parent / "rotate_worker.py"
+    fake = tmp / "fakehc"
+    fake.mkdir()
+    (fake / "hc").write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        "d = os.environ['FAKE_HC_DIR']\n"
+        "open(d + '/log', 'a').write('\\t'.join(sys.argv[1:]) + '\\n')\n"
+        "if sys.argv[1] == 'get':\n"
+        "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
+        "    sys.stdout.write(open(d + '/get.json').read())\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(1)\n"
+    )
+    (fake / "hc").chmod(0o755)
+
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, hc_id=None):
+        """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
+        state = tmp / "fakestate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        if old is not None:
+            (state / "get.json").write_text(json.dumps(old))
+        if run_fails:
+            (state / "run_fails").write_text("")
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
+        env.pop("HC_TERMINAL_ID", None)
+        if hc_id:
+            env["HC_TERMINAL_ID"] = hc_id
+        res = subprocess.run([sys.executable, str(ROTATE), "lead-tk", "--task", "tk", "--target", str(repo), *args],
+                             env=env, capture_output=True, text=True)
+        log = state / "log"
+        return res.returncode, [l.split("\t") for l in log.read_text().splitlines()] if log.exists() else [], res.stdout, res.stderr
+
+    rrepo = tmp / "rrepo"
+    (rrepo / "docs" / "task-plans" / "tk").mkdir(parents=True)
+    (rrepo / "docs" / "task-plans" / "tk" / "PROGRESS.md").write_text("Gate: AWAITING GO\n")
+    git(rrepo, "init", "-q")
+    git(rrepo, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
+    git(rrepo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    canned = {"cwd": "/old/cwd", "parent": "t142",
+              "labels": {"task": "tk", "role": "tech-lead", "herdr.seen": "1", "where": "x"}}
+
+    # 1. parent, cwd and task/role labels carried from `hc get`; herdr.* / where dropped
+    code, log, out, _ = rotate(rrepo, old=canned)
+    assert code == 0, out
+    run_argv = next(l for l in log if l[0] == "run")
+    assert run_argv[:5] == ["run", "--bg", "--name", "lead-tk", "--parent"] and run_argv[5] == "t142", run_argv
+    assert ["--cwd", "/old/cwd"] == run_argv[6:8] and "task=tk" in run_argv and "role=tech-lead" in run_argv, run_argv
+    assert not any("herdr" in a or "where" in a for a in run_argv), run_argv
+    assert log.index(next(l for l in log if l[0] == "get")) < log.index(next(l for l in log if l[0] == "kill")), "get before kill"
+    assert "Report to your parent terminal t142" in run_argv[-1] and "Gate line in PROGRESS.md" in run_argv[-1]
+
+    # F-1/F-2/F-5: existing terminal without a parent -> --no-parent, never $HC_TERMINAL_ID; non-dict JSON -> fallback; outlive-parent kept
+    code, log, _, _ = rotate(rrepo, old={**canned, "parent": None, "die_with_parent": False}, hc_id="t99")
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "--no-parent" in run_argv and "t99" not in run_argv and "--parent" not in run_argv, run_argv
+    assert "--outlive-parent" in run_argv, run_argv
+    code, log, _, _ = rotate(rrepo, old=["not", "a", "dict"], hc_id="t99")
+    assert code == 0 and "t99" in next(l for l in log if l[0] == "run"), log
+    # F-4: explicit --role/--task win over old labels
+    code, log, _, _ = rotate(rrepo, "--role", "developer", old=canned)
+    assert "role=developer" in next(l for l in log if l[0] == "run")
+
+    # 2. restart fallback: hc get fails -> parent from $HC_TERMINAL_ID, cwd=--target, labels from task/role
+    code, log, out, _ = rotate(rrepo, hc_id="t99")
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "--parent" in run_argv and run_argv[run_argv.index("--parent") + 1] == "t99", run_argv
+    assert run_argv[run_argv.index("--cwd") + 1] == str(rrepo.resolve()), run_argv
+    assert "task=tk" in run_argv and "role=tech-lead" in run_argv, run_argv
+    code, log, _, _ = rotate(rrepo)
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "--parent" not in run_argv and "Report to your parent" not in run_argv[-1], run_argv
+
+    # 3. git check runs in <target>/.worktrees/<task>: dirty main + clean worktree passes, dirty worktree blocks
+    git(rrepo, "worktree", "add", "-q", str(rrepo / ".worktrees" / "tk"), "-b", "feature/tk")
+    (rrepo / "dirty.txt").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+    (rrepo / ".worktrees" / "tk" / "dirty.txt").write_text("x")
+    code, log, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and not any(l[0] == "kill" for l in log), "dirty worktree blocks rotation"
+    code, _, _, _ = rotate(rrepo, "--force", old=canned)
+    assert code == 0, "--force bypasses the check"
+
+    # 4. Hard-Halt: failed spawn alerts --alert-to, else the old parent, else stderr only; never literal 'pm'
+    code, log, _, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_fails=True)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 2 and len(sends) == 1 and sends[0][1] == "t7" and "HARD-HALT" in sends[0][2], log
+    code, log, _, _ = rotate(rrepo, "--force", old=canned, run_fails=True)
+    assert [l[1] for l in log if l[0] == "send"] == ["t142"], log
+    code, log, _, err = rotate(rrepo, "--force", run_fails=True)
+    assert code == 2 and not any(l[0] == "send" for l in log) and "HARD-HALT" in err, (log, err)
+
+    # 5. dry-run prints the full respawn argv and kills/spawns nothing
+    code, log, out, _ = rotate(rrepo, "--force", "--dry-run", old=canned)
+    assert code == 0 and "--parent t142 --cwd /old/cwd --label task=tk --label role=tech-lead" in out, out
+    assert [l[0] for l in log] == ["get"], log
 
     # Test Doctor subcommand via bootstrap.py
     doctor_out = subprocess.run([
