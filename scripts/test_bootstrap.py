@@ -365,6 +365,72 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 0 and "--parent t142 --cwd /old/cwd --label task=tk --label role=tech-lead" in out, out
     assert [l[0] for l in log] == ["get"], log
 
+    # Failover with fake hc and fake engine binaries (absolute path expected in `hc run`)
+    FAILOVER_PY = Path(__file__).resolve().parent / "failover.py"
+    engbin = tmp / "engbin"
+    engbin.mkdir()
+    for eng in ("claude", "agy", "codex"):
+        (engbin / eng).write_text("#!/bin/sh\n")
+        (engbin / eng).chmod(0o755)
+    fo_home = tmp / "fohome"
+    (fo_home / ".config" / "herdr-core" / "templates").mkdir(parents=True)
+    (fo_home / ".config" / "herdr-core" / "templates" / "developer.md").write_text("---\nname: developer\n---\nTMPL-BODY-XYZ\n")
+
+    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None):
+        state = tmp / "fakestate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        if old is not None:
+            (state / "get.json").write_text(json.dumps(old))
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{engbin}{os.pathsep}{base_path or os.environ['PATH']}",
+               "FAKE_HC_DIR": str(state), "HOME": str(home)}
+        env.pop("HC_TERMINAL_ID", None)
+        if hc_id:
+            env["HC_TERMINAL_ID"] = hc_id
+        res = subprocess.run([sys.executable, str(FAILOVER_PY), "dev-T01", "--target", str(proj), *args],
+                             env=env, capture_output=True, text=True)
+        log = state / "log"
+        return res.returncode, [l.split("\t") for l in log.read_text().splitlines()] if log.exists() else [], res.stdout
+
+    fo_old = {"cwd": "/old/cwd", "parent": "t142", "argv": ["sh", "-c", "claude --dangerously-skip-permissions"],
+              "labels": {"task": "tk", "role": "developer", "herdr.seen": "1", "where": "x"}}
+    # 1. engine from argv -> next chain entry (agy); 2. parent/cwd/labels carried; absolute binary; 3. template body in brief
+    code, log, out = failover(old=fo_old)
+    run_argv = next(l for l in log if l[0] == "run")
+    assert code == 0 and "Current engine : claude" in out, out
+    assert run_argv[4:6] == ["--parent", "t142"] and run_argv[run_argv.index("--cwd") + 1] == "/old/cwd", run_argv
+    assert "task=tk" in run_argv and "role=developer" in run_argv and not any("herdr" in a or a == "where" for a in run_argv), run_argv
+    assert run_argv[run_argv.index("role=developer") + 1] == str(engbin / "agy"), run_argv
+    assert "TMPL-BODY-XYZ" in run_argv[-1] and "name: developer" not in run_argv[-1], run_argv[-1]
+    assert log.index(next(l for l in log if l[0] == "get")) < log.index(next(l for l in log if l[0] == "kill"))
+    # second failover moves on: agy -> codex
+    code, log, out = failover(old={**fo_old, "argv": [str(engbin / "agy"), "--yolo"], "parent": None})
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "Current engine : agy" in out and run_argv[run_argv.index("role=developer") + 1] == str(engbin / "codex"), out
+    assert "--no-parent" in run_argv and "--parent" not in run_argv, run_argv
+    # 3b. no user template -> kit fallback; hc get fails -> $HC_TERMINAL_ID parent, cwd=--target, role label
+    code, log, out = failover(home=tmp / "emptyhome", hc_id="t99")
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "You are a Developer" in run_argv[-1] and run_argv[run_argv.index("--parent") + 1] == "t99", run_argv
+    assert run_argv[run_argv.index("--cwd") + 1] == str(proj.resolve()) and "role=developer" in run_argv, run_argv
+    # B-1: engine comes from the program, not from text in the brief or path; outlive-parent kept
+    code, log, out = failover("--to", "agy", old={**fo_old, "die_with_parent": False,
+                                   "argv": [str(engbin / "codex"), "-m", "x", "brief mentioning claude and .claude/skills"]})
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "Current engine : codex" in out and str(engbin / "agy") in run_argv and "--outlive-parent" in run_argv, (out, run_argv)
+    # N-3: --task wins over the old label
+    code, log, out = failover("--task", "other", old=fo_old)
+    assert "task=other" in next(l for l in log if l[0] == "run") and "task=tk" not in next(l for l in log if l[0] == "run")
+    # N-4: engine binary missing from PATH -> error, nothing killed or spawned (agy is next after claude)
+    (engbin / "agy").unlink()
+    code, log, out = failover("--to", "agy", old=fo_old, base_path="/usr/bin:/bin")
+    assert code == 1 and "not found on PATH" in out and not any(l[0] in ("kill", "run") for l in log), (code, out, log)
+    (engbin / "agy").write_text("#!/bin/sh\n")
+    (engbin / "agy").chmod(0o755)
+    # 4. exhausted chain (already on the last engine) returns 2 and spawns nothing
+    code, log, out = failover(old={**fo_old, "argv": [str(engbin / "codex")]})
+    assert code == 2 and not any(l[0] in ("kill", "run") for l in log), (code, log)
+
     # Test Doctor subcommand via bootstrap.py
     doctor_out = subprocess.run([
         sys.executable, str(BOOTSTRAP), "doctor"
