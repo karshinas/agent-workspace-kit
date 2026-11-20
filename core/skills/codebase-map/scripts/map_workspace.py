@@ -233,6 +233,7 @@ LAYER_ORDER = ["page", "component", "hook", "api client", "backend route", "sche
 
 
 def path_aliases(root: Path, d: str) -> dict:
+    # shortcut: tsconfig "extends" is not followed, follow it if base-config monorepos show up
     for name in ("tsconfig.json", "jsconfig.json"):
         p = root / d / name
         if p.is_file():
@@ -242,13 +243,14 @@ def path_aliases(root: Path, d: str) -> dict:
                 text = JSONC_RE.sub(lambda m: m.group(0) if m.group(0)[0] == '"' else "", text)
             try:
                 paths = json.loads(text)["compilerOptions"]["paths"]
-                return {k: v for k, v in sorted(paths.items())} if isinstance(paths, dict) else {}
+                return dict(sorted(paths.items())) if isinstance(paths, dict) else {}
             except (ValueError, KeyError, TypeError):
                 return {}
     return {}
 
 
 def import_labels(text: str, ext: str, prefixes: tuple, tops: set) -> list[str]:
+    # shortcut: regex scan counts imports inside comments/strings and reads only the first name of `import a, b`, upgrade to ast/tokenizer if counts look wrong
     if ext == ".py":
         return ["relative" if dots else "absolute" for dots, mod, bare in PY_IMPORT_RE.findall(text)
                 if dots or (mod or bare).split(".")[0] in tops]
@@ -418,8 +420,8 @@ def scan(root: Path, cfg: dict) -> dict:
         pages = []
         inner_files = {rel_in(d, f) for f in by_app[d]}
         aliases[d] = path_aliases(root, d)
-        prefixes = tuple(k.rstrip("*") for k in aliases[d])
-        tops = {i.split("/")[0].removesuffix(".py") for i in inner_files}
+        prefixes = tuple(p for k in aliases[d] if (p := k.rstrip("*")))  # "*" alone would match every specifier
+        tops = {x.removesuffix(".py") for i in inner_files for p in [i.split("/")] for x in p[:1] + p[1:2] * (p[0] == "src")}  # src/ layout: its children are top-level modules
         entries = sorted({e.removeprefix("./") for e in info["entries"]} & inner_files | {i for i in inner_files if ENTRY_RE.search(i)})
         for f in by_app[d]:
             inner = rel_in(d, f)

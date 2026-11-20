@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "frontend/src/app/(portal)/members/view/page.tsx": "export default function V(){}",
         "frontend/src/app/layout.tsx": "export default function L(){}",
         "backend/apps/api/src/server.ts": "app.listen()",
-        "frontend/tsconfig.json": '// root\n{\n  /* block */\n  "compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["./src/*"],},},\n}\n',
+        "frontend/tsconfig.json": '// root\n{\n  /* block */\n  "compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["./src/*"], "*": ["./types/*"],},},\n}\n',
         "frontend/src/components/members/MemberFormModal.tsx": "import { b } from '@/lib/billing-api'\nimport React from 'react'\napi.get(`/api/v1/members/${id}`); axios.post('/api/v1/members/', d)",
         "frontend/src/lib/members-api.ts": "import { t } from './billing-api'\nfetch(`${API}/api/v1/members`); fetch('/api/v1/billing/invoices'); m.get('key')",
         "frontend/src/lib/members-api.test.ts": "test('x', () => {})",
@@ -54,8 +54,9 @@ with tempfile.TemporaryDirectory() as tmp:
         "backend/worker/tests/test_jobs.py": "def test_a(): pass",
         "backend/worker/tests/test_queue.py": "def test_b(): pass",
         "backend/worker/src/job_runner.py": "from .queue_client import x\nfrom . import retry_policy\nimport os\nx = 1",
+        "backend/worker/src/jobs/__init__.py": "x = 1",
         "backend/worker/src/queue_client.py": "x = 2",
-        "backend/worker/src/retry_policy.py": "from .queue_client import x\nx = 3",
+        "backend/worker/src/retry_policy.py": "from .queue_client import x\nfrom jobs import x\nx = 3",
         "backend/package.json": {"name": "backend", "private": True, "workspaces": ["apps/*", "packages/*"]},
         "backend/apps/api/package.json": {"name": "api", "dependencies": {"fastify": "5", "@acme/db": "*"}, "scripts": {"test": "vitest"}},
         "backend/apps/api/src/routes/members/index.ts": "app.get('/api/v1/members', h); app.get('/api/v1/members/:id', h); app.post('/api/v1/members', h)",
@@ -99,7 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert wk["tests"] == {"suffix": "test_*", "layout": "tests-dir", "example": "backend/worker/tests/test_jobs.py"}, wk["tests"]
     assert wk["lint"] == {"prettier": ".prettierrc", "ruff": "backend/worker/pyproject.toml"}, wk["lint"]
     ex = "frontend/src/app/(portal)/members/page.tsx"
-    assert fe["imports"] == {"aliases": {"@/*": ["./src/*"]}, "internal": "alias", "example": ex}, fe["imports"]
+    assert fe["imports"] == {"aliases": {"*": ["./types/*"], "@/*": ["./src/*"]}, "internal": "alias", "example": ex}, fe["imports"]
     assert wk["imports"] == {"internal": "relative", "example": "backend/worker/src/job_runner.py"}, wk["imports"]
     assert "page" in fe["modules"]["layers"], fe["modules"]
     assert mw.app_conventions(Path(tmp), "a", ["a/x.test.ts", "a/__tests__/b.ts", "a/__tests__/c.ts"], {})["tests"]["suffix"] == "mixed"
