@@ -135,8 +135,8 @@ def call_agy_cli(prompt_text: str) -> dict:
     return json.loads(clean.strip())
 
 
-def transcribe_audio(wav_path: str, api_key: str | None = None) -> str:
-    """Transcribes audio file to text using Gemini API or SpeechRecognition."""
+def transcribe_audio(wav_path: str, api_key: str | None = None, timeout_sec: float = 4.0) -> str:
+    """Transcribes audio file to text using Gemini API or SpeechRecognition with fast timeout."""
     if not os.path.exists(wav_path) or os.path.getsize(wav_path) < 2000:
         return ""
 
@@ -148,19 +148,25 @@ def transcribe_audio(wav_path: str, api_key: str | None = None) -> str:
             prompt = "Transcribe the audio exactly as spoken. Output ONLY the raw transcript text."
             res = call_gemini_api(api_key, prompt, audio_bytes=audio_bytes)
             if isinstance(res, dict) and "elevated_prompt" in res:
-                return res.get("elevated_prompt", "")
+                return res.get("elevated_prompt", "").strip()
             return str(res).strip()
         except Exception:
             pass
 
-    # Option 2: Local / Free Google Speech Recognition via SpeechRecognition library
+    # Option 2: Free Google Speech Recognition with fast timeout & offline safety
     try:
+        import socket
         import speech_recognition as sr
-        r = sr.Recognizer()
-        with sr.AudioFile(wav_path) as source:
-            audio = r.record(source)
-        text = r.recognize_google(audio)
-        return text.strip()
+        orig_timeout = socket.getdefaulttimeout()
+        socket.setdefaulttimeout(timeout_sec)
+        try:
+            r = sr.Recognizer()
+            with sr.AudioFile(wav_path) as source:
+                audio = r.record(source)
+            text = r.recognize_google(audio)
+            return text.strip()
+        finally:
+            socket.setdefaulttimeout(orig_timeout)
     except Exception:
         return ""
 

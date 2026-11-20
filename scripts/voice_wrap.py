@@ -11,6 +11,10 @@ Features:
   1. True POSIX ioctl window geometry propagation (solves 0x0 empty window in Ratatui/Codex).
   2. Non-intrusive title-bar animated status (preserves screen buffer in Bubble Tea/agy).
   3. Seamless Hold-and-Release on Ctrl+Space.
+  4. Dynamic Herdr terminal labels (`hc label <t> voice="..."`).
+  5. Desktop toast notifications (`notify-send`).
+  6. Safe inline terminal HUD with backspace erasure.
+  7. Thread-safe stdout writes & bracketed paste injection.
 
 Usage:
   voice-wrap agy
@@ -22,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import pty
 import select
@@ -49,6 +54,110 @@ except ImportError:
 TEMP_WAV = "/tmp/fcm_voice_snippet.wav"
 REPEAT_TIMEOUT = 0.40       # seconds without repeat before considered "released"
 INITIAL_GRACE_PERIOD = 0.75 # seconds to wait before checking repeat timeout (covers OS repeat delay)
+RECORDING_BADGE = "[🎙️ recording...]"
+
+STDOUT_LOCK = threading.Lock()
+
+
+def safe_stdout_write(data: bytes):
+    """Thread-safe stdout write protecting TUI ANSI sequences."""
+    with STDOUT_LOCK:
+        try:
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        except Exception:
+            pass
+
+
+def detect_herdr_terminal() -> str | None:
+    """Auto-detect the active Herdr terminal ID (e.g. 't115') via env or process tree."""
+    for var in ("HERDR_TERMINAL", "HC_TERMINAL", "HERDR_TERM"):
+        val = os.environ.get(var)
+        if val:
+            return val.strip()
+
+    if not shutil.which("hc"):
+        return None
+
+    try:
+        my_pids: set[int] = set()
+        curr_pid = os.getpid()
+        while curr_pid > 1 and len(my_pids) < 15:
+            my_pids.add(curr_pid)
+            stat_path = f"/proc/{curr_pid}/stat"
+            if not os.path.exists(stat_path):
+                break
+            with open(stat_path, "r", encoding="utf-8") as f:
+                parts = f.read().split()
+                ppid = int(parts[3])
+                if ppid == curr_pid or ppid <= 1:
+                    break
+                curr_pid = ppid
+
+        res = subprocess.run(["hc", "ls", "--json"], capture_output=True, text=True, timeout=2.0)
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout)
+            terminals = data.get("terminals", [])
+            for t in terminals:
+                t_pid = t.get("pid")
+                fg_pid = t.get("foreground", {}).get("pid") if isinstance(t.get("foreground"), dict) else None
+                addr = t.get("address")
+                if addr and ((t_pid and t_pid in my_pids) or (fg_pid and fg_pid in my_pids)):
+                    return addr
+    except Exception:
+        pass
+    return None
+
+
+def set_herdr_label(status_text: str | None, terminal: str | None = None):
+    """Sets or clears Herdr terminal label asynchronously (e.g. hc label <t> voice="...")."""
+    if not shutil.which("hc"):
+        return
+    term = terminal or detect_herdr_terminal()
+    if not term:
+        return
+    try:
+        if status_text:
+            cmd = ["hc", "label", term, f"voice={status_text}"]
+        else:
+            cmd = ["hc", "label", term, "voice="]
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def send_desktop_notification(title: str, body: str, expire_ms: int = 1500):
+    """Fires non-blocking desktop toast via notify-send if installed."""
+    if not shutil.which("notify-send"):
+        return
+    try:
+        cmd = [
+            "notify-send",
+            "-t", str(expire_ms),
+            "-a", "Herdr Voice Coach",
+            "-h", "string:synchronous:voice-coach",
+            title,
+            body,
+        ]
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def wrap_bracketed_paste(text: str) -> bytes:
+    """Wraps text in ANSI bracketed paste mode sequences for atomic insertion."""
+    return b"\x1b[200~" + text.encode("utf-8") + b"\x1b[201~"
+
+
+def inject_prompt_to_pty(master_fd: int, text: str):
+    """Injects prompt text into PTY using Bracketed Paste mode for TUI stability."""
+    payload = wrap_bracketed_paste(text)
+    os.write(master_fd, payload)
+
+
+def get_erase_sequence(badge: str = RECORDING_BADGE) -> bytes:
+    """Returns backspace sequence to cleanly erase the badge from the input line."""
+    return b"\x08 \x08" * len(badge)
 
 
 def copy_terminal_winsize(src_fd: int, dst_fd: int):
@@ -62,11 +171,7 @@ def copy_terminal_winsize(src_fd: int, dst_fd: int):
 
 def set_terminal_title(title: str):
     """Sets terminal / tab title via standard ANSI OSC sequence."""
-    try:
-        sys.stdout.buffer.write(f"\x1b]0;{title}\x07".encode("utf-8"))
-        sys.stdout.buffer.flush()
-    except Exception:
-        pass
+    safe_stdout_write(f"\x1b]0;{title}\x07".encode("utf-8"))
 
 
 def restore_terminal_title(cmd_name: str = "agent"):
@@ -127,7 +232,8 @@ class HoldToTalkState:
         self.is_recording = False
         self.start_time = 0.0
         self.last_key_time = 0.0
-        self.record_proc = None
+        self.record_proc: subprocess.Popen | None = None
+        self.badge_shown: bool = False
 
 
 def start_recording() -> subprocess.Popen | None:
@@ -172,11 +278,11 @@ def run_agent_wrapped(cmd: list[str]):
         cmd = ["agy"]
 
     agent_name = Path(cmd[0]).name
+    herdr_term = detect_herdr_terminal()
     old_stdin_attr = termios.tcgetattr(sys.stdin)
     master_fd, slave_fd = pty.openpty()
 
-    # CRITICAL: Copy real terminal dimensions to slave PTY BEFORE spawning child process
-    # Without this, Ratatui (used by Codex CLI) gets 0x0 size and renders an empty window!
+    # Copy real terminal dimensions to slave PTY BEFORE spawning child process
     copy_terminal_winsize(sys.stdin.fileno(), master_fd)
 
     def handle_sigwinch(signum, frame):
@@ -215,6 +321,9 @@ def run_agent_wrapped(cmd: list[str]):
                     stop_recording(state.record_proc)
                     state.record_proc = None
 
+                    # Update Herdr terminal status
+                    set_herdr_label("✨ Polishing prompt...", terminal=herdr_term)
+
                     # Start title bar animated spinner
                     spinner.start()
 
@@ -225,6 +334,13 @@ def run_agent_wrapped(cmd: list[str]):
 
                     if not spoken:
                         spinner.stop()
+                        if state.badge_shown:
+                            try:
+                                os.write(master_fd, get_erase_sequence(RECORDING_BADGE))
+                            except Exception:
+                                pass
+                            state.badge_shown = False
+                        set_herdr_label(None, terminal=herdr_term)
                         set_terminal_title(f"[No speech detected] | {agent_name}")
                         continue
 
@@ -236,11 +352,30 @@ def run_agent_wrapped(cmd: list[str]):
                         # Stop animated spinner and restore title
                         spinner.stop()
 
-                        # Write elevated prompt directly to agent master PTY (WITHOUT Enter)
-                        # Screen buffer remains 100% pristine so Codex/agy/Claude render naturally!
-                        os.write(master_fd, elevated.encode("utf-8"))
+                        # Erase the transient inline badge before writing the polished prompt
+                        if state.badge_shown:
+                            try:
+                                os.write(master_fd, get_erase_sequence(RECORDING_BADGE))
+                            except Exception:
+                                pass
+                            state.badge_shown = False
+
+                        # Inject elevated prompt atomically using Bracketed Paste mode
+                        inject_prompt_to_pty(master_fd, elevated)
+
+                        # Clear Herdr label and trigger completion toast
+                        set_herdr_label(None, terminal=herdr_term)
+                        send_desktop_notification("✨ Prompt Polished", "Injected into terminal buffer", expire_ms=2000)
+
                     except Exception as e:
                         spinner.stop()
+                        if state.badge_shown:
+                            try:
+                                os.write(master_fd, get_erase_sequence(RECORDING_BADGE))
+                            except Exception:
+                                pass
+                            state.badge_shown = False
+                        set_herdr_label(None, terminal=herdr_term)
                         set_terminal_title(f"Error elevating: {e}")
 
             # Output from child agent to terminal
@@ -248,8 +383,7 @@ def run_agent_wrapped(cmd: list[str]):
                 try:
                     data = os.read(master_fd, 4096)
                     if data:
-                        sys.stdout.buffer.write(data)
-                        sys.stdout.buffer.flush()
+                        safe_stdout_write(data)
                 except OSError:
                     break
 
@@ -269,11 +403,25 @@ def run_agent_wrapped(cmd: list[str]):
                     state.last_key_time = now
 
                     if not state.is_recording:
-                        # KEY PRESSED: Update title bar without touching screen buffer
+                        # KEY PRESSED: Update title, label, desktop alert, and inline badge
                         state.is_recording = True
                         state.start_time = now
                         state.record_proc = start_recording()
+
                         set_terminal_title(f"🎙️ Recording... (Hold Ctrl+Space and speak) | {agent_name}")
+                        set_herdr_label("🎙️ Recording...", terminal=herdr_term)
+                        send_desktop_notification(
+                            "🎙️ Voice Recording...",
+                            "Listening... release Ctrl+Space to polish",
+                            expire_ms=1200,
+                        )
+
+                        # Render safe inline badge into input buffer
+                        try:
+                            os.write(master_fd, RECORDING_BADGE.encode("utf-8"))
+                            state.badge_shown = True
+                        except Exception:
+                            pass
                     continue
 
                 # Forward all other normal typing directly to the agent
@@ -281,7 +429,11 @@ def run_agent_wrapped(cmd: list[str]):
 
     finally:
         spinner.stop()
-        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old_stdin_attr)
+        set_herdr_label(None, terminal=herdr_term)
+        try:
+            termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old_stdin_attr)
+        except Exception:
+            pass
         stop_recording(state.record_proc)
 
 

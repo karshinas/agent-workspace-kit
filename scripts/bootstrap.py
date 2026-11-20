@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
@@ -606,9 +607,81 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     print('  Agent chat :  /pm "<task>"\n')
 
 
+def run_doctor():
+    """Environment health check inspecting Herdr, audio, agent CLIs, and templates."""
+    print("╔════════════════════════════════════════════════════════════════════╗")
+    print("║             Agent Workspace Kit — Environment Doctor               ║")
+    print("╚════════════════════════════════════════════════════════════════════╝\n")
+
+    # 1. Herdr CLI & Daemon
+    hc_path = shutil.which("hc")
+    if hc_path:
+        daemon_ok = False
+        try:
+            out = subprocess.check_output(["hc", "server", "status"], stderr=subprocess.DEVNULL, text=True)
+            if "running" in out.lower():
+                daemon_ok = True
+        except Exception:
+            pass
+        status = "Ready (daemon running)" if daemon_ok else "CLI installed (server stopped; start via `herdr`)"
+        print(f" ✔ Herdr Core (hc) ................... {status}")
+    else:
+        print(" ❌ Herdr Core (hc) ................... Missing (install from https://herdr.dev)")
+
+    # 2. Audio Capture (arecord)
+    arecord_path = shutil.which("arecord")
+    if arecord_path:
+        print(f" ✔ Audio Capture (arecord) .......... Ready ({arecord_path})")
+    else:
+        print(" ⚠️  Audio Capture (arecord) .......... Missing (install: sudo apt-get install alsa-utils)")
+
+    # 3. Desktop Notifications (notify-send)
+    notify_path = shutil.which("notify-send")
+    if notify_path:
+        print(f" ✔ Desktop Alerts (notify-send) ..... Ready ({notify_path})")
+    else:
+        print(" ℹ️  Desktop Alerts (notify-send) ..... Not installed (optional: sudo apt-get install libnotify-bin)")
+
+    # 4. Coding Agent CLIs
+    print(" 📋 Coding Agent CLIs:")
+    for cli_name in ["agy", "claude", "codex"]:
+        cli_path = shutil.which(cli_name)
+        if cli_path:
+            ver = ""
+            try:
+                out = subprocess.check_output([cli_name, "--version"], stderr=subprocess.DEVNULL, text=True).strip()
+                ver = out.splitlines()[0] if out else ""
+            except Exception:
+                pass
+            print(f"     • {cli_name.ljust(10)} ................... Ready {f'({ver})' if ver else ''}")
+        else:
+            print(f"     • {cli_name.ljust(10)} ................... Not in PATH")
+
+    # 5. Herdr Role Templates
+    templates_dir = Path.home() / ".config" / "herdr-core" / "templates"
+    if templates_dir.exists() and any(templates_dir.iterdir()):
+        count = len(list(templates_dir.glob("*.md")))
+        print(f" ✔ Herdr Role Templates ............ Ready ({count} templates in {templates_dir})")
+    else:
+        print(f" ⚠️  Herdr Role Templates ............ None in {templates_dir} (run `./install.sh` or `agentkit` to install)")
+
+    # 6. API Keys
+    gemini_key = os.environ.get("GEMINI_API_KEY")
+    if gemini_key:
+        masked = gemini_key[:4] + "..." + gemini_key[-4:] if len(gemini_key) > 8 else "***"
+        print(f" ✔ GEMINI_API_KEY .................. Configured ({masked})")
+    else:
+        print(" ℹ️  GEMINI_API_KEY .................. Not set (optional: enables Gemini 2.5 single-pass audio STT)")
+
+    print("\nDoctor check complete.")
+
+
 if __name__ == "__main__":
     raw_args = sys.argv[1:]
-    # Handle subcommands: 'agentkit configure [target]', 'agentkit update [target]', 'agentkit failover <worker>'
+    # Handle subcommands: 'agentkit doctor', 'agentkit configure [target]', 'agentkit update [target]', 'agentkit failover <worker>'
+    if raw_args and raw_args[0] == "doctor":
+        run_doctor()
+        sys.exit(0)
     if raw_args and raw_args[0] == "failover":
         failover_script = KIT_ROOT / "scripts" / "failover.py"
         subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])

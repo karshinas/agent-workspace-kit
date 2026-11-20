@@ -50,9 +50,10 @@ Engine chains per role (e.g. `claude → agy → codex`) live in `core/config/ro
 
 ```bash
 git clone <this-repo> ~/agent-workspace-kit
-export AGENT_WORKSPACE_KIT=~/agent-workspace-kit
+cd ~/agent-workspace-kit
+./install.sh                      # installs agentkit, voice-wrap, voice-prompt & runs health doctor
 
-ln -s "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" ~/.local/bin/agentkit   # once: adds the `agentkit` command
+agentkit doctor                   # check environment health (Herdr, audio, agent CLIs)
 
 cd /path/to/workspace          # a repo, or a folder with frontend/ backend/ …
 agentkit                       # install into the current folder

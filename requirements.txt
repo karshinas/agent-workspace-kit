@@ -1,0 +1,3 @@
+# Agent Workspace Kit — Optional Voice & Push-to-Talk Dependencies
+SpeechRecognition>=3.10.0
+pynput>=1.7.6
