@@ -11,11 +11,11 @@
 
 ## Top-level folders
 
-`core/` 89 · `docs/` 7 · `evals/` 20 · `scripts/` 12
+`core/` 89 · `docs/` 4 · `evals/` 20 · `scripts/` 12
 
 ## Layout (where things live)
 
-- **`.`** (library): `./` 9, `core/` 89, `docs/` 7, `evals/` 20, `scripts/` 12
+- **`.`** (library): `./` 9, `core/` 89, `docs/` 4, `evals/` 20, `scripts/` 12
 
 ## Modules (0)
 

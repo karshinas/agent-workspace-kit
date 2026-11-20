@@ -4,12 +4,12 @@
   ".": {
    "commands": {},
    "entries": [],
-   "files": 137,
+   "files": 134,
    "kind": "library",
    "layout": {
     "./": 9,
     "core/": 89,
-    "docs/": 7,
+    "docs/": 4,
     "evals/": 20,
     "scripts/": 12
    },
@@ -30,7 +30,7 @@
   },
   "docs": {
    "apps": [],
-   "files": 7
+   "files": 4
   },
   "evals": {
    "apps": [],
