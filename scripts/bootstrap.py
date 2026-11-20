@@ -613,6 +613,10 @@ if __name__ == "__main__":
         failover_script = KIT_ROOT / "scripts" / "failover.py"
         subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])
         sys.exit(0)
+    if raw_args and raw_args[0] in ("voice", "voice-prompt"):
+        voice_script = KIT_ROOT / "scripts" / "voice_prompt.py"
+        subprocess.run([sys.executable, str(voice_script), *raw_args[1:]])
+        sys.exit(0)
 
     # Normalize positional subcommands like 'configure' or 'update'
     if raw_args and raw_args[0] == "configure":

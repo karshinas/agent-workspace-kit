@@ -745,11 +745,15 @@ def install_hooks(root: Path, cfg: dict) -> list[str]:
                 block.append(f'git -C "{repo}" add -- "{rel}.json" "{rel}.md" "{rel}.html" 2>/dev/null || true')
             block.append(HOOK_END)
             hook = git_dir / "hooks" / name
-            hook.parent.mkdir(exist_ok=True)
-            text = hook.read_text() if hook.exists() else "#!/bin/sh\n"
-            text = re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S).rstrip("\n")
-            hook.write_text(text + "\n" + "\n".join(block) + "\n")
-            hook.chmod(0o755)
+            try:
+                hook.parent.mkdir(exist_ok=True)
+                text = hook.read_text() if hook.exists() else "#!/bin/sh\n"
+                text = re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S).rstrip("\n")
+                hook.write_text(text + "\n" + "\n".join(block) + "\n")
+                hook.chmod(0o755)
+            except OSError as e:
+                notes.append(f"{repo}: hook {name} could not be written ({e})")
+                continue
         notes.append(f"{repo}: hooks installed (pre-commit, post-merge, post-checkout)")
     return notes
 
