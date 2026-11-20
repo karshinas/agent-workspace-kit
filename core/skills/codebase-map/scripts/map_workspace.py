@@ -249,6 +249,10 @@ def path_aliases(root: Path, d: str) -> dict:
     return {}
 
 
+def py_tops(inner_files) -> set:
+    return {s.removesuffix(".py") for i in inner_files for s in i.split("/")[:2 if i.startswith("src/") else 1]}  # src/ layout: its children are top-level modules
+
+
 def import_labels(text: str, ext: str, prefixes: tuple, tops: set) -> list[str]:
     # shortcut: regex scan counts imports inside comments/strings and reads only the first name of `import a, b`, upgrade to ast/tokenizer if counts look wrong
     if ext == ".py":
@@ -421,7 +425,7 @@ def scan(root: Path, cfg: dict) -> dict:
         inner_files = {rel_in(d, f) for f in by_app[d]}
         aliases[d] = path_aliases(root, d)
         prefixes = tuple(p for k in aliases[d] if (p := k.rstrip("*")))  # "*" alone would match every specifier
-        tops = {x.removesuffix(".py") for i in inner_files for p in [i.split("/")] for x in p[:1] + p[1:2] * (p[0] == "src")}  # src/ layout: its children are top-level modules
+        tops = py_tops(inner_files)
         entries = sorted({e.removeprefix("./") for e in info["entries"]} & inner_files | {i for i in inner_files if ENTRY_RE.search(i)})
         for f in by_app[d]:
             inner = rel_in(d, f)
