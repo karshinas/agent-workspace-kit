@@ -1,40 +1,63 @@
 ---
 name: status-update
-description: Writes a human-readable progress update from git history — either a daily standup (the user pastes yesterday's update; only work after it counts, same format) or a branch hand-off summary. Facts only from git log and the task PROGRESS.md run logs. Use for "daily status", "standup", "status update", "what did I do today", "summarise this branch".
+description: Writes a human-readable progress update from git history — either today's daily standup (after yesterday's cutoff) or a branch hand-off summary. Facts only from git log and task PROGRESS.md logs. Use for "daily status", "standup", "daily update", "what did I do today", "summarise this branch", "/daily-standup".
 ---
 
-# Status update
+# Status Update
 
-## 1. Scope
+Project values come from `AGENTS.md` → Project facts.
 
-- **User pasted a previous update** → its date is the cutoff: include only commits after that day (`--after="<YYYY-MM-DD> 23:59"`). No date in it → ask which date it covers.
-- **No previous update** → the current branch's work: `git log origin/<base-branch>..HEAD`.
+Choose the mode based on the user's ask:
+- **Mode A (Daily Standup):** for daily updates. If yesterday's update is not pasted, ask: *"Paste yesterday's update, or tell me the date to start from."* Its date is the cutoff, and its format is the template. Saves to `log/standup-<YYYY-MM-DD>.md`.
+- **Mode B (Branch Hand-Off Summary):** summarizes work on the current branch (`git log origin/<base-branch>..HEAD`).
+
+---
+
+## 1. Scope & Cutoff
+- **Pasted previous update:** cutoff is `--after="<YYYY-MM-DD> 23:59"`.
+- **Branch summary:** git commits via `origin/<base-branch>..HEAD`.
 
 ## 2. Gather facts (every repo/app in Project facts)
-
 ```bash
-git log --after="<cutoff>" --no-merges --format='%h %ad %s' --date=short   # or: origin/<base-branch>..HEAD
-git show <sha> --stat --format=   # when a message is vague, the files tell you what changed
+git log --after="<cutoff>" --no-merges --format='%h %ad %s' --date=short   # or origin/<base-branch>..HEAD
+git show <sha> --stat --format=
 ```
-
-Read `docs/task-plans/*/PROGRESS.md` run-log entries in the same window for context. No commits → say so and ask whether to skip today or draft a placeholder.
+Read `docs/task-plans/*/PROGRESS.md` run-log entries in the same window for context. No commits → say so; ask whether to skip or draft a placeholder.
 
 ## 3. Write it
-
-Same format as the pasted update, if there is one (header, `Project:` line, module headings, tone). Otherwise:
-
-```
+Format matches the template if provided; otherwise:
+```markdown
 ## Daily Status Update – <DD/MM/YYYY>
 
 - **<Feature or task>** — one plain sentence about what was done.
 
 **Time spent:** <ask, or omit>
 ```
+- Group related commits under one bullet.
+- Plain words: no file names, branch names, SHAs or jargon unless technical hand-off requested.
+- Never claim something is done unless git or the run log confirms it.
 
-- One bullet per shipped thing; group related commits under one bullet.
-- Plain words: no file names, branch names, SHAs or jargon. Skip checks and links unless the user asks for a technical hand-off.
-- Never claim something is done unless git or the run log shows it.
+## 4. Confirm & Save
+Show the draft and ask: *"Anything to change before I save it?"* On confirmation, save to `log/standup-<YYYY-MM-DD>.md`.
 
-## 4. Confirm
+## Common Rationalizations
 
-Show the draft and ask "Anything to change before I save it?" On yes, save it to `log/standup-<YYYY-MM-DD>.md`.
+| Rationalization | Reality |
+|---|---|
+| "I remember what was done today, so I can skip running git log" | Forbidden. Updates must be grounded exclusively in verified git commits and PROGRESS.md entries. |
+| "A commit message is vague so I will guess the feature" | Forbidden. Run `git show <sha> --stat` to inspect files or ask the user. |
+
+## Red Flags
+
+- Listing tasks that do not appear in git log or PROGRESS.md
+- Inventing dates or time estimates without user input
+- Overwriting existing standup logs without confirmation
+
+## Verification
+
+Before declaring status update complete, confirm:
+
+- [ ] Every listed item corresponds to actual git commits or logged tasks
+- [ ] Draft was shown to the user before saving
+- [ ] Saved in `log/standup-<YYYY-MM-DD>.md` if user confirmed
+

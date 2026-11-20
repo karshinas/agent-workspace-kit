@@ -1,9 +1,9 @@
 ---
-name: check-migrations
-description: Validates migration numbering on the current branch against the base branch — duplicate numbers, gaps, and which branch-only migrations are safe to renumber. Works for any numbered-file migration tool (Drizzle, Prisma, Knex, Flyway, Alembic revisions, etc.). Use before committing a migration, before a PR, or when sync-branch reports a migration conflict.
+name: migration-numbering
+description: Validates migration numbering on the current branch against the base branch — duplicate numbers, gaps, and which branch-only migrations are safe to renumber. Works for any numbered-file migration tool (Drizzle, Prisma, Knex, Flyway, Alembic revisions, etc.). Use when validating migration numbering before committing a migration, before a PR, or when sync-branch reports a migration conflict.
 ---
 
-# Check migrations
+# Migration Numbering Check
 
 Migration folders and the base branch come from `AGENTS.md` → Project facts. Run this for each folder.
 

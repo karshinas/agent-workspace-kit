@@ -9,19 +9,16 @@
 | Vague ask, unclear intent | `interview-me` (then route again) |
 | Raw idea, needs shaping | `idea-refine` |
 | New project docs / PRD / Figma / HTML to understand | `intake-analyzer` → `gap-analyzer` → `architecture-advisor` |
-| Write user stories / push them to Jira | `user-stories` → `jira-ticket` |
-| Small fix or feature, one agent, one session | `implement` |
+| Write user stories / push them to Jira | `user-stories` |
+| Small fix or feature, one agent, one session | `incremental-implementation` |
 | Feature across layers or sessions, with a team | `design-driven-development` |
 | Work on a Jira ticket | `jira-work` (then `jira-test` after merge) |
-| Review my branch before a PR | `review` |
-| Review a module, report only (one agent) | `module-code-review` |
+| Review my branch before a PR | `code-review-and-quality` |
 | Audit / clean up / optimize a whole module | `review-driven-optimization` |
 | Where is X / what files make up a module | `codebase-map` (`--module <name>`) |
-| Map every file of a module, imports traced | `module-codebase-inventory` |
 | Check a running screen against the design | `verify-ui` |
-| Create or sync a branch | `sync-branch` (+ `check-migrations` if migrations changed) |
-| Daily standup | `daily-standup` |
-| Branch summary / status update | `status-update` |
+| Create or sync a branch | `sync-branch` (+ `migration-numbering` if migrations changed) |
+| Daily standup / progress update | `status-update` |
 | Set up a repo, Jira, Figma or this kit | `repo-setup`, `jira-setup`, `figma-setup`, `agent-architect` |
 | Something is broken | `debugging-and-error-recovery` |
 
@@ -33,8 +30,7 @@
 | `intake-analyzer` | Stage 1: understand raw input (PDF, DOCX, Figma, HTML) | `docs/01-project-overview.html`, `01-requirements-understanding.md`, `project-context.md` |
 | `gap-analyzer` | Stage 2: missing flows, states, edge cases, as "what happens if…" scenarios | `docs/02-gap-analysis.html` + `.md` |
 | `architecture-advisor` | Stage 3: score candidate stacks against drivers, pick one, write ADRs | `docs/04-architecture.html` + `.md` |
-| `user-stories` | One-function stories in the house format | `docs/stories/<role>-jira.csv` + `.md` |
-| `jira-ticket` | Create Jira tickets from stories or plain words | Jira keys |
+| `user-stories` | One-function stories in the house format; creates stories in docs/stories or Jira | `docs/stories/<role>-jira.csv` + `.md` or Jira keys |
 | `jira-setup` · `figma-setup` · `repo-setup` | Guided connection/setup (tokens never in chat) | Working CLI / clone |
 | `agent-architect` | Install or `--update` this kit, fill Project facts + Ownership, write per-app Tier 2 skills, `--refresh` on map changes | `.agents/`, `AGENTS.md`, Tier 2 skills |
 
@@ -46,15 +42,10 @@
 | `design-driven-development` | Team feature workflow: plan as tickets → approval → build/review/QA per ticket → convergence → PR | `docs/task-plans/<task>/` |
 | `jira-work` | Jira ticket end to end, with Jira status kept in step | Branch, local commits, report → PR + comment |
 | `jira-test` | Regression tests per Expected Behaviour line; Done or Bug tickets | `e2e/regression/<KEY>-*.spec.ts` |
-| `implement` | Single-agent change: rules → design → inspect → plan → build → checks → log | Diff + run-log entry |
-| `review` | Branch diff vs. the base branch → merge verdict | Findings + verdict |
 | `review-driven-optimization` | Module audit (4 pillars) → approval → behaviour-preserving refactor | `docs/reviews/<module>/` |
-| `codebase-map` | Workspace map: apps, modules, UI → API → DB links; hooks keep it fresh | `docs/codebase-map.{md,json,html}` |
-| `module-codebase-inventory` | Every file of a module, by name + import tracing | `00-inventory.md` |
+| `codebase-map` | Workspace map: apps, modules, UI → API → DB links, deep inventories; hooks keep it fresh | `docs/codebase-map.{md,json,html}` |
 | `verify-ui` | Design match, journeys, real vs. mock data, network → QA report | `qa-<ticket>.md` + screenshots |
-| `module-code-review` | Report-only module review by one agent (four pillars), no code changes | `docs/reviews/<module>/module-review.md` |
-| `daily-standup` | Today's standup from git, after yesterday's update | `log/standup-<date>.md` |
-| `sync-branch` · `check-migrations` | Safe branch create/sync; migration numbering vs. base | Clean branch / verdict |
+| `sync-branch` · `migration-numbering` | Safe branch create/sync; migration numbering vs. base | Clean branch / verdict |
 | `status-update` | Standup or branch summary from git | Slack-ready update |
 
 ## Tier 2 · Project stack skills
@@ -85,6 +76,7 @@ Written per project by `agent-architect` from the real code; they live only in t
 | `source-driven-development` | Checking an approach against official docs before building |
 | `api-and-interface-design` | Designing APIs, module boundaries, public interfaces |
 | `frontend-ui-engineering` | Accessible, responsive production UI |
+| `accessibility-engineering` | WCAG 2.2 AA audit of an existing interface and fixing the violations |
 | `browser-testing-with-devtools` | Inspecting DOM, console, network and performance in a real browser |
 | `security-and-hardening` | Input handling, auth, secrets, OWASP checks |
 | `performance-optimization` | Measured performance work on frontend, backend or DB |

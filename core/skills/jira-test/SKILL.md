@@ -53,6 +53,6 @@ Classify each one: **Real bug** (the app is wrong vs. the ticket) · **Outdated 
 
 ## One-time: CI
 
-The CI workflow has no e2e job → offer `ci/regression.yml` from this folder. Fill in every `ADAPT:` line (package manager, DB service, env vars, start command), ask about secrets and the test database, show the final file, and add it in its own PR. It runs on every PR (it blocks merges once branch protection requires it) and on every merge to the base branch.
+If the CI pipeline lacks an e2e regression job, follow the `ci-cd-and-automation` skill to install and configure the workflow (package manager, DB service, environment secrets, and branch protection).
 
 Output style: short tables; full text only for things the user must approve.

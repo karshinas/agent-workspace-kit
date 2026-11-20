@@ -2,8 +2,9 @@
 
 ## Antigravity (AGY) notes
 
+- **Top-level dispatch mandate & task-scoped naming:** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. You are FORBIDDEN from performing codebase exploration, writing `01-understanding.md` / `03-implementation-plan.md`, or modifying code. Your mandatory first action is to spawn the task-scoped Tech Lead via `hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead "..."` and actively supervise with `agentkit watch lead-<task>`. Never touch or interfere with terminals belonging to other tasks.
 - **Never call `invoke_subagent`.** Dispatch every worker with `run_command` → `hc run --bg --name <name> <role> "<brief>"` (see the `herdr-protocol` skill).
 - **Herdr (`hc`) unsandboxed execution (mandatory):** `hc` controls host terminal processes and connects over Unix domain sockets (`/run/user/...`, `~/.local/state/herdr-core`). Standard sandboxed execution fails with read-only filesystem errors. **Always execute `hc` commands with `BypassSandbox: true` directly.** Do not attempt sandboxed first.
 - **Git writes:** Modifying `.git` requires host filesystem write access. Always run git write commands (`git checkout -b`, `git commit`, `git merge`, `git push`) with `BypassSandbox: true`.
-- **No silent role substitution:** If `hc` dispatch fails (e.g. daemon offline), stop and report to the user immediately; never silently take over the worker's role without explicit user consent.
+- **No silent role substitution & Zero assumptions:** If `hc` dispatch fails or the Herdr daemon is stopped (`server stopped`), stop and report to the user immediately. Never assume the user wants you to bypass Herdr or silently execute worker roles yourself. Prompt the user to start the Herdr daemon (`herdr` or `hc server start`), and only proceed with direct execution if explicitly instructed.
 - Read `AGENTS.md` first on every task: project facts, skill lookup and safety rules live there.

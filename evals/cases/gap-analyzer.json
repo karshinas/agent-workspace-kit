@@ -1,0 +1,12 @@
+{
+ "skill": "gap-analyzer",
+ "positive": [
+  "run gap analysis on the requirements",
+  "what is missing in these requirements, find gaps and edge cases",
+  "check the requirements for completeness and contradictions"
+ ],
+ "negative": [
+  "break down this requirement document into an overview of roles and journeys",
+  "write acceptance criteria for a story"
+ ]
+}

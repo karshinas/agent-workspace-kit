@@ -1,0 +1,13 @@
+{
+ "skill": "jira-work",
+ "positive": [
+  "work on KEY-12",
+  "fix KEY-12",
+  "pick my next assigned jira ticket",
+  "continue KEY-12 where the last session stopped"
+ ],
+ "negative": [
+  "set up jira credentials",
+  "test KEY-12 and run regression"
+ ]
+}

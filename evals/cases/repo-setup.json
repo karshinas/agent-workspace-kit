@@ -1,0 +1,12 @@
+{
+ "skill": "repo-setup",
+ "positive": [
+  "clone the repo and set up the project",
+  "create an ssh key for github",
+  "set up this repository on my machine and install dependencies"
+ ],
+ "negative": [
+  "sync my feature branch with master",
+  "bootstrap the agent workflow kit"
+ ]
+}

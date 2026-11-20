@@ -1,0 +1,12 @@
+{
+ "skill": "migration-numbering",
+ "positive": [
+  "validate migration numbering before my PR",
+  "two migrations have the same number, which can I renumber",
+  "check for gaps or duplicate drizzle migration numbers on this branch"
+ ],
+ "negative": [
+  "write a zero downtime column rename migration plan",
+  "sync my branch with master"
+ ]
+}

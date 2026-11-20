@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """agent-workspace-kit bootstrapper.
 
-Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--skip jira,figma,ui]
+Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--install-pre-commit-checks] [--skip jira,figma,ui]
        agentkit configure [target=.] [--preset PRESET]
        agentkit failover <worker-name> [--target=.]
+       agentkit rotate <worker-name> [--task TASK] [--dry-run]
+       agentkit watch <worker-name>
+       agentkit doctor
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
 Installs kit skills into <target>/.agents/skills (mirrored as real copies in .claude/skills), the
@@ -28,18 +31,26 @@ KIT_ROOT = Path(__file__).resolve().parent.parent
 CORE_SKILLS = KIT_ROOT / "core" / "skills"
 CORE_TEMPLATES = KIT_ROOT / "core" / "templates"
 CORE_CONFIG = KIT_ROOT / "core" / "config"
+CORE_REFERENCES = KIT_ROOT / "core" / "references"
 HERDR_TEMPLATES_DIR = Path.home() / ".config" / "herdr-core" / "templates"
-# Skills the kit used to ship; flagged on --update so the project can delete its old copies.
+# Skills the kit used to ship; cleaned on --update so projects don't keep obsolete copies.
 RETIRED_SKILLS = {
     "plan-first-development": "design-driven-development",
     "ticket-driven-development": "design-driven-development",
+    "module-code-review": "review-driven-optimization",
+    "daily-standup": "status-update",
+    "jira-ticket": "user-stories",
+    "module-codebase-inventory": "codebase-map",
+    "review": "code-review-and-quality",
+    "implement": "incremental-implementation",
+    "check-migrations": "migration-numbering",
 }
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 # Optional skill groups; "ui" is skipped automatically when the map finds no frontend.
 SKIP_GROUPS = {
-    "jira": {"jira-setup", "jira-ticket", "jira-work", "jira-test"},
+    "jira": {"jira-setup", "jira-work", "jira-test"},
     "figma": {"figma-setup"},
-    "ui": {"verify-ui", "frontend-ui-engineering", "browser-testing-with-devtools"},
+    "ui": {"verify-ui", "frontend-ui-engineering", "browser-testing-with-devtools", "accessibility-engineering"},
 }
 MAPPER = Path(".agents/skills/codebase-map/scripts/map_workspace.py")
 
@@ -58,6 +69,7 @@ DEFAULT_ROLE_MODELS = {
         "reviewer": "opus",
         "qa": "sonnet",
         "ticket-analyst": "haiku",
+        "interviewer": "haiku",
     },
     "agy": {
         "pm": "gemini-3.8-flash",
@@ -67,6 +79,7 @@ DEFAULT_ROLE_MODELS = {
         "reviewer": "gemini-3.8-flash",
         "qa": "gemini-3.8-flash",
         "ticket-analyst": "gemini-3.8-flash",
+        "interviewer": "gemini-3.8-flash",
     },
     "codex": {
         "pm": "tera",
@@ -76,6 +89,7 @@ DEFAULT_ROLE_MODELS = {
         "reviewer": "tera",
         "qa": "tera",
         "ticket-analyst": "luna",
+        "interviewer": "luna",
     },
 }
 
@@ -148,10 +162,12 @@ def project_facts(target: Path, stack: dict, apps: dict) -> dict:
     }
 
 
-def map_workspace(target: Path) -> dict:
+def map_workspace(target: Path, pre_commit_checks: bool = False) -> dict:
     """Write docs/codebase-map.* and install the refresh hooks; returns the apps found."""
-    out = subprocess.run([sys.executable, str(target / MAPPER), str(target), "--install-hooks"],
-                         capture_output=True, text=True)
+    cmd = [sys.executable, str(target / MAPPER), str(target), "--install-hooks"]
+    if pre_commit_checks:
+        cmd.append("--pre-commit-checks")
+    out = subprocess.run(cmd, capture_output=True, text=True)
     for line in (out.stdout + out.stderr).strip().splitlines():
         print(f"      {line}")
     try:
@@ -236,7 +252,8 @@ def template_command(role: str, roles: dict, installed: set[str]) -> str | None:
         command.extend([engine["model_flag"], model])
     effort = role_config.get("effort")
     if effort and engine.get("effort_flag"):
-        command.extend([engine["effort_flag"], effort])
+        flag = engine["effort_flag"]
+        command.extend(shlex.split(flag.replace("{effort}", effort)) if "{effort}" in flag else [flag, effort])
     return shlex.join(command)
 
 
@@ -304,6 +321,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["codex", "claude", "agy"],
             "qa": ["agy", "codex", "claude"],
             "ticket-analyst": ["claude", "agy", "codex"],
+            "interviewer": ["claude", "agy", "codex"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = mix_assignments.get(role, ["claude", "agy", "codex"])
@@ -319,6 +337,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["agy", "claude", "codex"],
             "qa": ["agy", "claude", "codex"],
             "ticket-analyst": ["claude", "agy", "codex"],
+            "interviewer": ["claude", "agy", "codex"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["claude", "agy", "codex"])
@@ -334,6 +353,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["codex", "agy", "claude"],
             "qa": ["agy", "codex", "claude"],
             "ticket-analyst": ["agy", "codex", "claude"],
+            "interviewer": ["agy", "codex", "claude"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["codex", "agy", "claude"])
@@ -349,6 +369,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["codex", "claude", "agy"],
             "qa": ["claude", "codex", "agy"],
             "ticket-analyst": ["codex", "claude", "agy"],
+            "interviewer": ["codex", "claude", "agy"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["claude", "codex", "agy"])
@@ -414,7 +435,10 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | N
         print_fn(f"\nConfigure {role} (current: {current_engine} / {curr_model})")
         for index, name in enumerate(engine_names, 1):
             print_fn(f"  {index}. {name} ({engines[name].get('bin', 'no CLI')})")
-        raw_engine = input_fn(f"Engine [{engine_names.index(default_engine) + 1}]: ").strip()
+        try:
+            raw_engine = input_fn(f"Engine [{engine_names.index(default_engine) + 1}]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            raw_engine = ""
         selected_engine = default_engine
         if raw_engine:
             try:
@@ -437,7 +461,10 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | N
         if models:
             print_fn("  Models: " + ", ".join(f"{i}. {model}" for i, model in enumerate(models, 1)))
         prompt = f"Model [{default_model}]: " if default_model else "Model: "
-        raw_model = input_fn(prompt).strip()
+        try:
+            raw_model = input_fn(prompt).strip()
+        except (EOFError, KeyboardInterrupt):
+            raw_model = ""
         selected_model = default_model
         if raw_model:
             try:
@@ -482,8 +509,32 @@ def install_templates(update: bool, roles: dict | None = None) -> int:
     return count
 
 
+def install_agy_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None:
+    """Write AGY hooks.json (or update an existing one), pointing every herdr_hook.py
+    command at the absolute script path so it resolves from any cwd or nested repo."""
+    try:
+        data = json.loads((hooks_file if hooks_file.exists() else source).read_text())
+    except (OSError, ValueError):
+        return  # unreadable project-owned file: leave it alone
+    cmd = f"python3 {shlex.quote(str(hook_script.resolve()))}"
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "herdr_hook.py" in str(node.get("command", "")):
+                node["command"] = cmd
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data)
+    hooks_file.write_text(json.dumps(data, indent=2) + "\n")
+
+
 def configure_claude_permissions(claude_dir: Path) -> None:
-    """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts."""
+    """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts
+    and enforces deny/ask gates via permissions and PreToolUse hook."""
     settings_file = claude_dir / "settings.json"
     data = {}
     if settings_file.exists():
@@ -492,13 +543,36 @@ def configure_claude_permissions(claude_dir: Path) -> None:
         except (OSError, ValueError):
             data = {}
     perms = data.setdefault("permissions", {})
+
     allow = set(perms.get("allow", []))
     allow.update(["Bash(hc *)", "Bash(hc)"])
     perms["allow"] = sorted(allow)
+
+    deny = set(perms.get("deny", []))
+    deny.update(["Bash(hc wait*)", "Task(*)", "Agent(*)"])
+    perms["deny"] = sorted(deny)
+
+    ask = set(perms.get("ask", []))
+    ask.update(["Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)"])
+    perms["ask"] = sorted(ask)
+
+    hooks = data.setdefault("hooks", {})
+    pre_tool = hooks.setdefault("PreToolUse", [])
+    hook_cmd = 'python3 "$CLAUDE_PROJECT_DIR"/.agents/scripts/herdr_hook.py'
+    # Drop every herdr_hook entry (relative/absolute/old matcher) so reruns leave exactly one.
+    for entry in pre_tool:
+        if isinstance(entry, dict):
+            entry["hooks"] = [h for h in entry.get("hooks", []) if not (isinstance(h, dict) and "herdr_hook.py" in str(h.get("command", "")))]
+    pre_tool[:] = [e for e in pre_tool if not (isinstance(e, dict) and "hooks" in e and not e["hooks"])]
+    pre_tool.append({
+        "matcher": "Bash|Agent|Task",
+        "hooks": [{"type": "command", "command": hook_cmd, "timeout": 10}],
+    })
+
     settings_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = False, preset: str | None = None) -> None:
+def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = False, preset: str | None = None, pre_commit_checks: bool = False) -> None:
     if not target.is_dir():
         sys.exit(f"Error: target directory '{target}' does not exist.")
     print(f"\nagent-workspace-kit → {target}{'  (update)' if update else ''}\n")
@@ -543,7 +617,7 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     claude_skills.mkdir(parents=True, exist_ok=True)
     install_tree(CORE_SKILLS / "codebase-map", agents_skills / "codebase-map", update)
     print("[3/7] Codebase map")
-    apps = map_workspace(target)
+    apps = map_workspace(target, pre_commit_checks=pre_commit_checks)
     if not any(a["kind"] == "frontend" for a in apps.values()):
         skip = skip | {"ui"}
     skipped = set().union(*(SKIP_GROUPS[g] for g in skip))
@@ -561,8 +635,25 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
             print(f"      WARNING: .agents/skills/{skill.name} will not load: {problem}")
     if update:
         for old, new in RETIRED_SKILLS.items():
-            if (agents_skills / old).exists() or (claude_skills / old).exists():
-                print(f"      retired: '{old}' is now part of '{new}'; delete .agents/skills/{old} and .claude/skills/{old}")
+            removed = False
+            for parent in (agents_skills, claude_skills):
+                old_dir = parent / old
+                if old_dir.is_dir() and not old_dir.is_symlink():
+                    shutil.rmtree(old_dir)
+                    removed = True
+                elif old_dir.is_file() or old_dir.is_symlink():
+                    old_dir.unlink()
+                    removed = True
+            if removed:
+                print(f"      retired: removed '{old}' (now part of '{new}')")
+
+    if CORE_REFERENCES.is_dir():
+        agents_refs = target / ".agents" / "references"
+        claude_refs = target / ".claude" / "references"
+        agents_refs.mkdir(parents=True, exist_ok=True)
+        claude_refs.mkdir(parents=True, exist_ok=True)
+        install_tree(CORE_REFERENCES, agents_refs, update)
+        install_tree(CORE_REFERENCES, claude_refs, update)
 
     roles = target / ".agents" / "roles.json"
     state = "kept (project-owned)" if roles.exists() else "created"
@@ -576,8 +667,7 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     shutil.copy2(CORE_CONFIG / "herdr_hook.py", hook_script)
     hook_script.chmod(0o755)
     hook_state = "kept (project-owned)" if hooks_file.exists() else "created"
-    if hook_state == "created":
-        shutil.copy2(CORE_CONFIG / "hooks.json", hooks_file)
+    install_agy_hooks(hooks_file, CORE_CONFIG / "hooks.json", hook_script)
 
     print(f"[5/7] Failover matrix: .agents/roles.json {state} · hooks: {hook_state}")
 
@@ -592,6 +682,9 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
             text = text.replace(key, value)
         dest.write_text(text)
         print(f"[6/7] {fname}: created")
+
+    if pre_commit_checks:
+        map_workspace(target, pre_commit_checks=True)
 
     inventory = target / "docs" / "SKILL_INVENTORY.md"
     inventory.parent.mkdir(exist_ok=True)
@@ -665,7 +758,14 @@ def run_doctor():
     else:
         print(f" ⚠️  Herdr Role Templates ............ None in {templates_dir} (run `./install.sh` or `agentkit` to install)")
 
-    # 6. API Keys
+    # 6. Rotation & Multi-Agent Tooling
+    rotate_path = KIT_ROOT / "scripts" / "rotate_worker.py"
+    if rotate_path.exists() and os.access(rotate_path, os.X_OK):
+        print(f" ✔ Rotation Tooling (rotate) ........ Ready ({rotate_path.name})")
+    else:
+        print(" ⚠️  Rotation Tooling (rotate) ........ Missing or not executable")
+
+    # 7. API Keys
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if gemini_key:
         masked = gemini_key[:4] + "..." + gemini_key[-4:] if len(gemini_key) > 8 else "***"
@@ -686,6 +786,10 @@ if __name__ == "__main__":
         failover_script = KIT_ROOT / "scripts" / "failover.py"
         subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])
         sys.exit(0)
+    if raw_args and raw_args[0] == "rotate":
+        rotate_script = KIT_ROOT / "scripts" / "rotate_worker.py"
+        res = subprocess.run([sys.executable, str(rotate_script), *raw_args[1:]])
+        sys.exit(res.returncode)
     if raw_args and raw_args[0] == "watch":
         watch_script = KIT_ROOT / "scripts" / "watch_worker.py"
         res = subprocess.run([sys.executable, str(watch_script), *raw_args[1:]])
@@ -706,6 +810,7 @@ if __name__ == "__main__":
     parser.add_argument("--update", action="store_true", help="refresh kit skills and Herdr templates in place")
     parser.add_argument("--configure", action="store_true", help="interactively choose preferred engine and model for each role")
     parser.add_argument("--preset", default=None, choices=["all-claude", "all-agy", "all-codex", "balanced", "claude-agy", "agy-codex", "claude-codex"], help="preset engine profile")
+    parser.add_argument("--install-pre-commit-checks", "--pre-commit-checks", dest="pre_commit_checks", action="store_true", help="install git pre-commit hook that runs Check commands from AGENTS.md")
     parser.add_argument("--skip", default="", help="comma list of optional groups: " + ",".join(SKIP_GROUPS))
     args = parser.parse_args(raw_args)
 
@@ -723,4 +828,4 @@ if __name__ == "__main__":
     skip = {g for g in args.skip.split(",") if g}
     if skip - SKIP_GROUPS.keys():
         parser.error(f"unknown --skip group(s): {', '.join(sorted(skip - SKIP_GROUPS.keys()))}")
-    bootstrap(Path(target_str).resolve(), is_upd, skip, is_conf, args.preset)
+    bootstrap(Path(target_str).resolve(), is_upd, skip, is_conf, args.preset, pre_commit_checks=args.pre_commit_checks)

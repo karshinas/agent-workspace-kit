@@ -1,0 +1,12 @@
+{
+ "skill": "review-driven-optimization",
+ "positive": [
+  "review the billing module and clean it up before release",
+  "audit and optimize this module, what is wrong with it",
+  "behaviour-preserving refactor of the orders submodule with reviewer workers"
+ ],
+ "negative": [
+  "review this pull request diff",
+  "simplify this one function"
+ ]
+}

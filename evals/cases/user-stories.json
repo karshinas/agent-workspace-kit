@@ -1,0 +1,12 @@
+{
+ "skill": "user-stories",
+ "positive": [
+  "write user stories with acceptance criteria for the checkout flow",
+  "turn this figma frame into a user story",
+  "create a jira ticket story from this requirement"
+ ],
+ "negative": [
+  "analyse this requirement document into roles and journeys",
+  "work on KEY-12"
+ ]
+}

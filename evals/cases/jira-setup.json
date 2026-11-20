@@ -1,0 +1,13 @@
+{
+ "skill": "jira-setup",
+ "positive": [
+  "set up jira",
+  "connect jira cloud to this project with an api token",
+  "jira command fails with missing credentials, configure it",
+  "import stories from jira"
+ ],
+ "negative": [
+  "work on KEY-12",
+  "write user stories for the checkout flow"
+ ]
+}

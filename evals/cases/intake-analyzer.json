@@ -1,0 +1,12 @@
+{
+ "skill": "intake-analyzer",
+ "positive": [
+  "analyse this requirement document and explain the roles and user journeys",
+  "start intake on this PDF and figma export",
+  "break down the project input into a visual overview of features and screens"
+ ],
+ "negative": [
+  "find missing flows and error states in the requirements",
+  "suggest the tech stack"
+ ]
+}

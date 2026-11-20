@@ -1,0 +1,13 @@
+{
+ "skill": "jira-test",
+ "positive": [
+  "test KEY-12 after its PR is approved",
+  "run the regression suite and add playwright tests for each expected behaviour",
+  "set up the CI regression workflow",
+  "post test results to jira and move the ticket to done"
+ ],
+ "negative": [
+  "fix the bug in KEY-12",
+  "write a test strategy document"
+ ]
+}

@@ -1,6 +1,6 @@
 ---
 name: herdr-protocol
-description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Load it whenever you dispatch, supervise or resume Herdr workers (design-driven-development, jira-work, jira-test, review-driven-optimization).
+description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Use when dispatching, supervising or resuming Herdr workers (design-driven-development, jira-work, jira-test, review-driven-optimization).
 ---
 
 # Herdr Protocol
@@ -12,14 +12,18 @@ One definition of how agents work together. Workflow skills say *what* to do; th
 **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks): they are invisible in the Herdr GUI/mobile and break failover. Every worker is a Herdr terminal:
 
 ```bash
-hc run --bg --name <worker-name> --cwd <repo-path> <role> "<brief>"
+hc run --bg --name <worker-name> --label task=<task> --label role=<role> --cwd <repo-path> <role> "<brief>"
 ```
 
-- `<role>` is a template in `~/.config/herdr-core/templates/` (`tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`).
-- Name workers `<role>-<ticket>` (`dev-T03`, `reviewer-T03`, `qa-PROJ-12`) so parallel tasks never collide.
+- `<role>` is a template in `~/.config/herdr-core/templates/` (`tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`, `interviewer`).
+- **Task-Scoped Terminal Names (Mandatory)**: Name workers `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `interview-<task>`, `dev-<task>-T03`, `rev-<task>-T03`, `qa-<task>-T03`) so concurrent tasks and sessions NEVER collide in Herdr. Keep names within 32 chars (`[a-z0-9-_]`), abbreviating the task slug if necessary.
+- **Labels (`--label`)**: Tag every terminal with `--label task=<task> --label role=<role>`.
+- **Zero Cross-Task Interference**: Agents and coordinators are strictly forbidden from inspecting, sending input to, modifying, or killing terminals that belong to another task slug. You only manage terminals matching your own active task.
+- **Working Tree Isolation (`--cwd`)**: When concurrent tasks exist, run `git-sync` with a dedicated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`). Set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.
+- **Targeted Staging (Ban `git add .` / `git commit -a`)**: Workers must stage only the specific files modified within their ticket's scope (`git add <file1> <file2>`). Running blanket `git add .`, `git add -A`, or `git commit -a` is strictly forbidden to prevent accidental inclusion of untracked files or other workers' changes.
 - Only if `hc` is missing (`command -v hc` is empty) may you use the engine's native subagent tool, with the same brief and handoff rules.
 - Spawn agents only when parallel work saves time; a one-file change needs no team. Never let two workers edit the same file at once.
-- **Never silently substitute or take over worker roles:** If worker dispatch fails (sandbox permissions, socket/daemon errors, offline server), you must **never** silently execute the worker's role or tasks yourself. Immediately stop, report the dispatch failure and root cause to the user, and ask for explicit instruction (e.g. requesting bypass approval to run `hc` or asking if you should step in and execute the task directly).
+- **Never silently substitute or take over worker roles & Zero assumptions:** If worker dispatch fails (sandbox permissions, socket/daemon errors, offline server), you must **never** silently execute the worker's role or tasks yourself, and never assume the user wants you to bypass Herdr. If the Herdr daemon is stopped (`server stopped`), STOP IMMEDIATELY, report that Herdr is offline, and instruct the user to run `herdr` or `hc server start`. Only proceed with direct execution if the user explicitly gives approval.
 
 ## 2. The brief (mandatory, all seven)
 
@@ -125,3 +129,57 @@ Done: … · Checks: lint ✓ typecheck ✓ test ✓ · Notes for next agent: �
 - Only the coordinator (Tech Lead / Lead) edits it. Tick each box **as soon as it's verified**, never in a batch at the end.
 - Once approved, the ticket list is locked: only statuses, ticks and run-log entries change. A scope change goes back to the user.
 - Statuses: `TODO`, `IN-PROGRESS`, `BLOCKED (<why>)`, `DONE`, `SKIPPED` (deferred placeholders).
+
+## 8. Lead Context Checkpointing & Rotation
+
+As the Technical Lead supervises multi-ticket execution across phases, accumulated tool outputs, worker transcripts, and status checks inevitably bloat the coordinator's context window. To maintain peak reasoning quality and prevent memory saturation without losing state, the Lead rotates its context at clean execution boundaries (follow `context-engineering` for context cliff principles; this section defines the `agentkit rotate` mechanics).
+
+### When to Rotate (Threshold Triggers)
+- **Phase Boundaries**: After all tickets in an execution phase (e.g. Phase 1) are complete and verified.
+- **Cadence Threshold**: After completing and verifying **every 3–4 tickets**, even within a large phase.
+- **NEVER Rotate Mid-Flight**: Never rotate while a child worker is actively editing code, running checks, or executing a ticket. Wait until the active ticket is marked `DONE`, its handoff verified, and the working tree is committed or cleanly stashed.
+
+### The Checkpoint Procedure
+Before rotation, the current Lead MUST:
+1. Ensure the active ticket's checkboxes in `docs/task-plans/<task>/PROGRESS.md` are all ticked (`[x]`).
+2. Mark the ticket status as `DONE` and flush the run-log entry with mandatory **Notes for next agent**.
+3. Verify git status is committed or clean: no uncommitted code edits from finished tickets.
+4. Notify the PM or trigger rotation via `agentkit rotate`:
+   ```bash
+   agentkit rotate <lead-worker-name> --task <task>
+   ```
+
+### Hard-Halt Fail-Safe
+If a cold resume fails (e.g., corrupted plan file, unresolvable syntax error in `PROGRESS.md`, or failure of the newly spawned Lead terminal to start):
+1. **Never Silently Loop**: The system must NOT repeatedly retry or restart in a loop.
+2. **Terminal Preservation**: The failed terminal is preserved intact (never killed or erased) for inspection.
+3. **Hard Alert to PM**: An immediate notification is sent to the PM terminal (`hc send pm "HARD-HALT: <reason>"`) and printed to stderr. Human or PM intervention is required before proceeding.
+
+## Common Rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "The Herdr daemon is stopped or returned an error, so I'll just execute the developer/reviewer role myself" | Forbidden (Silent Role Substitution). If `hc` fails or reports `server stopped`, STOP immediately, report offline state to the user, and prompt them to run `herdr` or `hc server start`. |
+| "The plan is clear enough, I don't need to wait for explicit 'go' approval" | Forbidden. Upfront "go" gate approval is mandatory before any implementation work. |
+| "Tests were passing earlier or are simple, so I can claim they passed without running them" | Forbidden. Never claim a check ran unless executed. Report as passed, failed, or not run with real tool output evidence. |
+| "I'll run `hc wait` or `git push` anyway despite permissions" | Enforced by permissions (T-07); a refusal means stop, not work around. |
+
+## Red Flags
+
+- Dispatch fails (e.g. `server stopped`, socket error, permissions) and the agent immediately starts modifying application code itself
+- Modifying product code, schemas, or tickets before the user explicitly approved the plan with "go"
+- Marking checks or handoff status as "passed" or "verified" without tool execution logs or evidence
+- Attempting to bypass `hc wait` denials with shell loops, sleeps, or in-process subagents
+- Pushing to remote or opening PRs without explicit confirmation
+
+## Verification
+
+Before declaring worker coordination or handoff complete, confirm:
+
+- [ ] All workers were dispatched via Herdr (`hc run`); no in-process subagents were spawned
+- [ ] If any `hc` dispatch failed or Herdr was offline, execution stopped and alerted the user instead of silently substituting roles
+- [ ] Implementation work only began after explicit upfront user approval ("go")
+- [ ] Every check reported as passed was actually executed with command output recorded in the handoff
+- [ ] Active supervision (`agentkit watch`) was used instead of blind `hc wait`
+
+
