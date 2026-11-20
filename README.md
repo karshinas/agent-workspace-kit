@@ -90,7 +90,7 @@ The bootstrapper:
 6. Creates `AGENTS.md` (Project facts, apps and Ownership pre-filled from the map), `CLAUDE.md` and `GEMINI.md`. Both of the last two import `AGENTS.md`.
 7. Creates `docs/SKILL_INVENTORY.md`.
 
-Files the project owns are never overwritten. `--update` refreshes only kit skills and templates, and names retired skills you can delete.
+Files the project owns are never overwritten. `--update` refreshes only kit skills and templates, also appends missing built-in roles and engines to `.agents/roles.json` without changing existing ones, and names retired skills you can delete.
 
 Then, in any session: `@agent-architect: finish setting up this repo`. It reviews the map with you, fills in the remaining Project facts and writes per-app Tier 2 skills from real code examples. When the map later flags **Needs review**, run `agent-architect --refresh`. Start work with `hc run --name pm pm "<task>"` (in terminal) or `/pm "<task>"` (inside agent chat).
 
