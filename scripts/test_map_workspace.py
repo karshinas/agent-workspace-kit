@@ -37,7 +37,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "frontend/src/app/(portal)/members/page.tsx": "import { listMembers } from '@/lib/members-api'\nexport default function P(){}",
         "frontend/src/app/(portal)/members/view/page.tsx": "export default function V(){}",
         "frontend/src/app/layout.tsx": "export default function L(){}",
-        "backend/apps/api/src/server.ts": "app.listen()",
+        "backend/apps/api/src/server.ts": "import f from 'fastify'\nimport z from 'zod'\nimport p from 'pino'\napp.listen()",
+        "backend/apps/api/tsconfig.json": {"compilerOptions": {"paths": {"*": ["./types/*"]}}},
         "frontend/tsconfig.json": '// root\n{\n  /* block */\n  "compilerOptions": {"baseUrl": ".", "paths": {"@/*": ["./src/*"], "*": ["./types/*"],},},\n}\n',
         "frontend/src/components/members/MemberFormModal.tsx": "import { b } from '@/lib/billing-api'\nimport React from 'react'\napi.get(`/api/v1/members/${id}`); axios.post('/api/v1/members/', d)",
         "frontend/src/lib/members-api.ts": "import { t } from './billing-api'\nfetch(`${API}/api/v1/members`); fetch('/api/v1/billing/invoices'); m.get('key')",
@@ -104,6 +105,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert wk["imports"] == {"internal": "relative", "example": "backend/worker/src/job_runner.py"}, wk["imports"]
     assert "page" in fe["modules"]["layers"], fe["modules"]
     assert mw.app_conventions(Path(tmp), "a", ["a/x.test.ts", "a/__tests__/b.ts", "a/__tests__/c.ts"], {})["tests"]["suffix"] == "mixed"
+    assert conv["apps"]["backend/apps/api"]["imports"] == {"aliases": {"*": ["./types/*"]}}, "bare '*' alias must not capture every import"
+    assert mw.py_tops({"src/jobs/__init__.py", "src/mod.py", "tests/t.py"}) == {"src", "jobs", "mod", "tests"}
     assert conv["apps"]["backend/apps/api"]["tests"] == {"suffix": "none"}
     assert "infra" in m["folders"] and "docs" in m["folders"]
     assert m["apps"]["frontend"]["entries"] == ["src/app/layout.tsx"], m["apps"]["frontend"]["entries"]
