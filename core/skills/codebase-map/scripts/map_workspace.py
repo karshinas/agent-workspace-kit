@@ -15,6 +15,7 @@ files only change when the code's shape changes.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import html
 import json
 import os
@@ -57,6 +58,13 @@ CALL_ID_RE = re.compile(CALLEE + r"([A-Za-z_]\w*)\s*[,)]")
 CONST_RE = re.compile(r"""\b(?:const|let|var)\s+(\w+)\s*(?::\s*\w+)?\s*=\s*(?:[\w.]+\(\s*)?[`'"](/[^`'"\s]*)[`'"]""")
 TEMPLATE_RE = re.compile(CALLEE + r"`\$\{(\w+)\}(/[^`\s]*)?`")
 TEST_RE = re.compile(r"(\.|/)(test|spec)s?(\.|/)|(^|/)(e2e|__tests__|test-support|fixtures?|__mocks__)/")
+PY_GO_TEST_RE = re.compile(r"(^|/)test_[^/]+\.py$|_test\.(py|go)$")  # conventions only; scan keeps using TEST_RE
+TEST_DIRS = {"tests", "test", "__tests__", "e2e", "spec", "specs"}
+LINT_FILES = {"eslint": (".eslintrc*", "eslint.config.*"), "prettier": (".prettierrc*", "prettier.config.*"),
+              "biome": ("biome.json", "biome.jsonc"), "typescript": ("tsconfig.json",), "editorconfig": (".editorconfig",),
+              "stylelint": (".stylelintrc*", "stylelint.config.*"), "ruff": ("ruff.toml", ".ruff.toml"), "flake8": (".flake8",),
+              "mypy": ("mypy.ini", ".mypy.ini"), "pylint": (".pylintrc", "pylintrc"), "golangci-lint": (".golangci.[yjt]*",)}
+PYPROJECT_TOOL_RE = re.compile(r"^\[tool\.(ruff|black|isort|mypy|pylint)\b", re.M)
 RAW_API_RE = re.compile(r"""[`'"](/api/[^`'"\s?]*)""")
 JS_ROUTE_RE = re.compile(r"""\.(get|post|put|patch|delete|all)\(\s*[`'"](/[^`'"]*)[`'"]""")
 JS_URL_RE = re.compile(r"""\burl:\s*[`'"](/[^`'"]*)[`'"]""")
@@ -153,6 +161,113 @@ def singular(w: str) -> str:
 def tokens(segment: str) -> list[str]:
     stem = re.sub(r"\.[A-Za-z0-9]+$", "", segment)
     return [singular(t) for t in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", stem)]
+
+
+CASES = (("kebab-case", r"[a-z0-9]+(-[a-z0-9]+)+"), ("snake_case", r"[a-z0-9]+(_[a-z0-9]+)+"),
+         ("camelCase", r"[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*"), ("PascalCase", r"[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*"))
+
+
+def case_of(stem: str) -> str | None:
+    """Naming case of a file/dir stem; None for names that say nothing (single lowercase word, [param], dunder-only)."""
+    stem = stem.strip("_")
+    if not stem or stem.startswith(("(", "[", "+", "@", ".")) or re.fullmatch(r"[a-z0-9]+", stem):
+        return None
+    return next((c for c, p in CASES if re.fullmatch(p, stem)), "mixed")
+
+
+def dominant(labels: list[str], need: int = 1) -> str | None:
+    if len(labels) < need:
+        return None
+    top, n = Counter(labels).most_common(1)[0]
+    return top if n * 10 >= len(labels) * 6 else "mixed"
+
+
+def app_conventions(root: Path, d: str, app_files: list[str], by_dir: dict) -> dict:
+    inners = [(f, rel_in(d, f)) for f in app_files]
+    stems = defaultdict(list)
+    for f, i in inners:
+        ext = Path(i).suffix
+        if ext in SOURCE_EXT and (c := case_of(Path(i).name.split(".")[0])):
+            stems[ext].append(c)
+    files = {e: c for e, ls in sorted(stems.items()) if (c := dominant(ls, 3))}
+    dir_set = {p for _, i in inners for p in i.split("/")[:-1] if p not in SKIP_DIRS and not p.startswith("_")}
+    dirs = dominant([c for p in sorted(dir_set) if (c := case_of(p))], 3)
+    naming = {"files": files, **({"dirs": dirs} if dirs else {})}
+
+    tests = sorted((f, i) for f, i in inners if Path(i).suffix in SOURCE_EXT and (TEST_RE.search(i) or PY_GO_TEST_RE.search(i))
+                                           and not re.search(r"(^|/)(fixtures?|__mocks__|test-support)/", i))
+    if tests:
+        def suffix(i):
+            n = Path(i).name
+            return (".test" if ".test." in n else ".spec" if ".spec." in n else "test_*" if n.startswith("test_")
+                    else "*_test" if re.search(r"_test\.\w+$", n) else None)
+        tests = {"suffix": dominant([suffix(i) or "mixed" for _, i in tests]),
+                 "layout": dominant(["tests-dir" if TEST_DIRS & set(i.split("/")[:-1]) else "colocated" for _, i in tests]),
+                 "example": tests[0][0]}
+    else:
+        tests = {"suffix": "none"}
+
+    lint = {}
+    chain = [d]
+    while chain[-1] != ".":
+        chain.append(os.path.dirname(chain[-1]) or ".")
+    for dd in chain:  # nearest dir wins; config file beats manifest key within a dir
+        names = by_dir.get(dd, [])
+        for tool, pats in LINT_FILES.items():
+            hit = next((n for n in names if any(fnmatch.fnmatchcase(n, p) for p in pats)), None)
+            if hit and tool not in lint:
+                lint[tool] = hit if dd == "." else f"{dd}/{hit}"
+        for man, found in (("package.json", lambda t: [k for k, v in (("prettier", "prettier"), ("eslint", "eslintConfig")) if v in json_or_empty(t)]),
+                           ("pyproject.toml", lambda t: sorted(set(PYPROJECT_TOOL_RE.findall(t))))):
+            if man in names:
+                path = man if dd == "." else f"{dd}/{man}"
+                for tool in found(read(root, path)):
+                    lint.setdefault(tool, path)
+    return {"naming": naming, "tests": tests, "lint": dict(sorted(lint.items()))}
+
+
+JSONC_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
+JS_IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'\n]+)["']""")
+PY_IMPORT_RE = re.compile(r"^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import\b|import[ \t]+([\w.]+))", re.M)
+LAYER_ORDER = ["page", "component", "hook", "api client", "backend route", "schema", "migration", "test"]
+
+
+def path_aliases(root: Path, d: str) -> dict:
+    # shortcut: tsconfig "extends" is not followed, follow it if base-config monorepos show up
+    for name in ("tsconfig.json", "jsconfig.json"):
+        p = root / d / name
+        if p.is_file():
+            # two passes: a comment between a trailing comma and its bracket hides the comma from the first
+            text = p.read_text(errors="ignore")
+            for _ in range(2):
+                text = JSONC_RE.sub(lambda m: m.group(0) if m.group(0)[0] == '"' else "", text)
+            try:
+                paths = json.loads(text)["compilerOptions"]["paths"]
+                return dict(sorted(paths.items())) if isinstance(paths, dict) else {}
+            except (ValueError, KeyError, TypeError):
+                return {}
+    return {}
+
+
+def py_tops(inner_files) -> set:
+    return {s.removesuffix(".py") for i in inner_files for s in i.split("/")[:2 if i.startswith("src/") else 1]}  # src/ layout: its children are top-level modules
+
+
+def import_labels(text: str, ext: str, prefixes: tuple, tops: set) -> list[str]:
+    # shortcut: regex scan counts imports inside comments/strings and reads only the first name of `import a, b`, upgrade to ast/tokenizer if counts look wrong
+    if ext == ".py":
+        return ["relative" if dots else "absolute" for dots, mod, bare in PY_IMPORT_RE.findall(text)
+                if dots or (mod or bare).split(".")[0] in tops]
+    return [("alias" if prefixes and s.startswith(prefixes) else "relative" if s.startswith(("./", "../")) else "")
+            for s in JS_IMPORT_RE.findall(text)]
+
+
+def json_or_empty(text: str) -> dict:
+    try:
+        v = json.loads(text)
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
 
 
 def module_key(segment: str) -> str | None:
@@ -300,6 +415,7 @@ def scan(root: Path, cfg: dict) -> dict:
         (by_app[o] if o else loose).append(f)
 
     apps, routes, calls, schemas, migration_dirs = {}, [], [], [], set()
+    aliases, imports = {}, defaultdict(list)
     for d in app_dirs:
         info = load_manifest(root, d)
         has_children = any(o != d and (d == "." or o.startswith(d + "/")) for o in app_dirs)
@@ -307,6 +423,9 @@ def scan(root: Path, cfg: dict) -> dict:
         layout = Counter()
         pages = []
         inner_files = {rel_in(d, f) for f in by_app[d]}
+        aliases[d] = path_aliases(root, d)
+        prefixes = tuple(p for k in aliases[d] if (p := k.rstrip("*")))  # "*" alone would match every specifier
+        tops = py_tops(inner_files)
         entries = sorted({e.removeprefix("./") for e in info["entries"]} & inner_files | {i for i in inner_files if ENTRY_RE.search(i)})
         for f in by_app[d]:
             inner = rel_in(d, f)
@@ -326,6 +445,7 @@ def scan(root: Path, cfg: dict) -> dict:
             text = read(root, f)
             if not text:
                 continue
+            imports[d] += [(lab, f) for lab in import_labels(text, Path(f).suffix, prefixes, tops) if lab]
             if kind == "backend":
                 found = [(m.group(1).upper(), m.group(2)) for m in JS_ROUTE_RE.finditer(text)]
                 found += [("ANY", m.group(1)) for m in JS_URL_RE.finditer(text)]
@@ -358,6 +478,11 @@ def scan(root: Path, cfg: dict) -> dict:
     def nearest(dep: str, d: str) -> str:
         return max(by_name[dep], key=lambda c: len(os.path.commonpath([c, d]) if d != "." and c != "." else ""))
 
+    by_dir = defaultdict(list)
+    for f in files:
+        by_dir[os.path.dirname(f) or "."].append(os.path.basename(f))
+    conventions = {d: app_conventions(root, d, by_app[d], by_dir) for d, a in apps.items() if a["kind"] != "workspace"}
+
     edges = set()
     for d, a in apps.items():
         for dep in a.pop("deps"):
@@ -378,6 +503,19 @@ def scan(root: Path, cfg: dict) -> dict:
             edges.add((c["app"], best[1]["app"], "calls API"))
 
     modules = merge_modules(build_modules(files, apps, pages_all(apps), calls, routes, schemas), cfg)
+    for d, conv in conventions.items():
+        imp = {"aliases": aliases[d]} if aliases[d] else {}
+        if (internal := dominant([lab for lab, _ in imports[d]], 3)):
+            imp["internal"] = internal
+            if internal != "mixed":
+                imp["example"] = min(f for lab, f in imports[d] if lab == internal)
+        mods = {k: {layer_of(f, m) for f in {*m["files"], *m["route_files"]} if owner(f, list(apps)) == d} - {"other"}
+                for k, m in modules.items() if d in m["apps"]}
+        if imp:
+            conv["imports"] = imp
+        if mods:
+            conv["modules"] = {"layers": [l for l in LAYER_ORDER if 2 * sum(l in v for v in mods.values()) >= len(mods)],
+                               "example": min(mods, key=lambda k: (-len(mods[k]), k))}
     top = Counter(f.split("/")[0] for f in files if "/" in f)
     folders = {name: {"files": n, "apps": sorted(d for d in apps if d.split("/")[0] == name)} for name, n in sorted(top.items())}
     return {
@@ -385,8 +523,31 @@ def scan(root: Path, cfg: dict) -> dict:
         "routes": sorted(routes, key=lambda r: (r["path"], r["method"], r["file"])),
         "calls": sorted(calls, key=lambda c: (c["path"], c["file"])),
         "schemas": sorted(set(schemas)), "migration_dirs": sorted(migration_dirs),
+        "conventions": {"apps": conventions, "repos": {rel_path(root, r): repo_conventions(r) for r in project_repos(root, cfg)}},
         "modules": modules, "loose_files": len(loose), "warnings": warnings,
     }
+
+
+def commit_style(subjects: list[str]) -> dict:
+    hits = [m.group(1) for s in subjects if (m := re.match(r"([a-z]+)(?:\([^)]*\))?!?: ", s))]
+    if not subjects:
+        return {"style": "unknown"}
+    return {"style": "conventional", "types": sorted(set(hits))} if 5 * len(hits) >= 4 * len(subjects) else {"style": "free-form"}
+
+
+def repo_conventions(repo: Path) -> dict:
+    # shortcut: reads HEAD, so --check goes stale after a commit that changes style/types until the next MAP; accepted (03 §5)
+    out = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", "--format=%s", "-50", "HEAD"], capture_output=True, text=True)
+    commits = commit_style(out.stdout.splitlines() if not out.returncode else [])
+    commits["commitlint"] = next((p.name for p in sorted(p for p in [*repo.glob("commitlint.config.*"), *repo.glob(".commitlintrc*")] if p.is_file())), None)
+    try:
+        pkg = json.loads((repo / "package.json").read_text())
+    except (OSError, ValueError):
+        pkg = {}
+    hooks = {"husky": (repo / ".husky").is_dir(), "pre-commit": (repo / ".pre-commit-config.yaml").exists(),
+             "lefthook": any((repo / n).exists() for n in ("lefthook.yml", "lefthook.yaml", ".lefthook.yml"))}
+    keys = {k for k in ("husky", "simple-git-hooks", "lint-staged") if isinstance(pkg, dict) and k in pkg}
+    return {"commits": commits, "hooks": sorted(keys | {k for k, v in hooks.items() if v})}
 
 
 def pages_all(apps: dict) -> list[dict]:
@@ -453,8 +614,35 @@ def merge_modules(modules: dict, cfg: dict) -> dict:
 
 # ---------- review tracking ----------
 
+def conv_shape(v):
+    """Labels only: no examples or commit types; lint and aliases reduced to sorted names."""
+    if not isinstance(v, dict):
+        return v
+    return {k: sorted(x) if k in ("lint", "aliases") else conv_shape(x) for k, x in v.items() if k not in ("example", "types")}
+
+
+def conv_flat(v, p="") -> dict:
+    if not isinstance(v, dict):
+        return {p: v}
+    return {k2: x for k, s in v.items() for k2, x in conv_flat(s, f"{p}[{k}]" if k.startswith(".") else f"{p}.{k}" if p else k).items()}
+
+
+def conv_val(v) -> str:
+    return ", ".join(map(str, v)) if isinstance(v, list) and v else "none" if v in (None, []) else str(v)
+
+
+def conv_items(old: dict, new: dict) -> list[str]:
+    items = []
+    for kind, word, tail in (("apps", "app", "its `<app>-rules`"), ("repos", "repo", "the `<app>-rules` of its apps")):
+        for d in sorted(set(old.get(kind, {})) & set(new.get(kind, {}))):
+            a, b = conv_flat(old[kind][d]), conv_flat(new[kind][d])
+            items += [f"{word} `{d}`: convention `{k}` changed `{conv_val(a.get(k))}` → `{conv_val(b.get(k))}`: update {tail}"
+                      for k in sorted(a.keys() | b.keys()) if conv_val(a.get(k)) != conv_val(b.get(k))]
+    return items
+
+
 def shape(m: dict) -> dict:
-    return {"apps": {d: a["kind"] for d, a in m["apps"].items()}, "modules": sorted(m["modules"]),
+    return {"conventions": conv_shape(m["conventions"]), "apps": {d: a["kind"] for d, a in m["apps"].items()}, "modules": sorted(m["modules"]),
             "route_groups": sorted({r["group"] for r in m["routes"]}), "migration_dirs": m["migration_dirs"]}
 
 
@@ -470,6 +658,8 @@ def review_items(old: dict, new: dict) -> list[str]:
     items += [f"module `{k}` gone" for k in old["modules"] if k not in new["modules"]]
     items += [f"new route group `{g}`" for g in new["route_groups"] if g not in old["route_groups"]]
     items += [f"new migration folder `{d}`" for d in new["migration_dirs"] if d not in old["migration_dirs"]]
+    if "conventions" in old and "conventions" in new:  # maps saved before conventions have no tree: skip (avoids KeyError and an upgrade flood)
+        items += conv_items(old["conventions"], new["conventions"])
     return items
 
 
@@ -477,6 +667,23 @@ def review_items(old: dict, new: dict) -> list[str]:
 
 def md_cell(s: str) -> str:
     return s.replace("|", "\\|")
+
+
+def conv_md_app(c: dict) -> list[str]:
+    n, t, i, mod = c.get("naming", {}), c.get("tests", {}), c.get("imports", {}), c.get("modules", {})
+    files = ", ".join(f"`{e}` {v}" for e, v in n.get("files", {}).items())
+    ex = f" (`{t['example'].rsplit('/', 1)[-1]}`)" if "example" in t else ""
+    imp = " ".join(x for x in (i.get("internal"), "(" + ", ".join(f"`{a}`" for a in i["aliases"]) + ")" if i.get("aliases") else "") if x)
+    parts = [files and f"files {files}", n.get("dirs") and f"dirs {n['dirs']}",
+             t and f"tests {t['suffix']}" + (f" {t['layout']}" if "layout" in t else "") + ex, imp and f"imports {imp}",
+             c.get("lint") and "lint " + ", ".join(c["lint"]), mod.get("layers") and "modules " + " → ".join(mod["layers"])]
+    return [md_cell(p) for p in parts if p]
+
+
+def conv_md_repo(c: dict) -> list[str]:
+    cm = c["commits"]
+    return [md_cell(p) for p in (f"commits {cm['style']}" + (f" ({', '.join(cm['types'])})" if cm.get("types") else ""),
+                                 f"commitlint {cm['commitlint'] or 'none'}", "hooks " + (", ".join(c["hooks"]) or "none"))]
 
 
 def render_md(m: dict) -> str:
@@ -509,6 +716,12 @@ def render_md(m: dict) -> str:
             continue
         entry = f" · entry: {', '.join(f'`{e}`' for e in a['entries'])}" if a["entries"] else ""
         L.append(f"- **`{d}`** ({a['kind']}): " + ", ".join(f"`{k}` {n}" for k, n in a["layout"].items()) + entry)
+    L += ["", "## Conventions", ""]
+    for d, c in m["conventions"]["apps"].items():
+        if (parts := conv_md_app(c)):
+            L.append(f"- **`{d}`**: " + " · ".join(parts))
+    for d, c in m["conventions"]["repos"].items():
+        L.append(f"- repo **`{d}`**: " + " · ".join(conv_md_repo(c)))
     L += ["", f"## Modules ({len(m['modules'])})", "",
           "| Module | Apps | Files | Pages | Endpoints called | Backend route files | Schemas |", "|---|---|---|---|---|---|---|"]
     for k, mod in list(m["modules"].items())[:40]:
@@ -677,6 +890,18 @@ def build(root: Path) -> tuple[dict, dict[str, str]]:
     return m, outputs
 
 
+def layer_of(f: str, mod: dict) -> str:
+    low = f.lower()
+    return ("test" if re.search(r"(\.|/)(test|spec)s?(\.|/)|/e2e/|__tests__", low) else
+            "backend route" if f in mod["route_files"] else
+            "schema" if f in mod["schemas"] else
+            "migration" if MIGRATION_DIR_RE.search(str(Path(f).parent)) else
+            "page" if re.search(r"(^|/)(page|\+page)\.\w+$|/pages/", low) else
+            "hook" if "/hooks/" in low or Path(f).name.startswith("use") else
+            "api client" if re.search(r"-api\.|/api/|/services?/|client", low) else
+            "component" if "/components/" in low or f.endswith((".tsx", ".jsx", ".vue", ".svelte")) else "other")
+
+
 def module_report(m: dict, name: str) -> str:
     key = module_key(name) or name.lower()
     key = m.get("aliases", {}).get(key, key)
@@ -685,17 +910,8 @@ def module_report(m: dict, name: str) -> str:
         near = [k for k in m["modules"] if key in k or k in key]
         return f"No module `{key}`. " + (f"Close: {', '.join(near)}" if near else f"Known: {', '.join(m['modules'])}")
     layers = defaultdict(list)
-    route_files = set(mod["route_files"])
     for f in mod["files"]:
-        low = f.lower()
-        layer = ("test" if re.search(r"(\.|/)(test|spec)s?(\.|/)|/e2e/|__tests__", low) else
-                 "backend route" if f in route_files else
-                 "schema" if f in mod["schemas"] else
-                 "migration" if MIGRATION_DIR_RE.search(str(Path(f).parent)) else
-                 "page" if re.search(r"(^|/)(page|\+page)\.\w+$|/pages/", low) else
-                 "hook" if "/hooks/" in low or Path(f).name.startswith("use") else
-                 "api client" if re.search(r"-api\.|/api/|/services?/|client", low) else
-                 "component" if "/components/" in low or f.endswith((".tsx", ".jsx", ".vue", ".svelte")) else "other")
+        layer = layer_of(f, mod)
         layers[layer].append(f)
     for r in mod["route_files"]:
         if r not in mod["files"]:
