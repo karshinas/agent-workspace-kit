@@ -15,10 +15,12 @@ echo ""
 # 1. Symlink CLIs
 echo "🔗 Linking CLIs into ~/.local/bin/ ..."
 ln -sf "$KIT_DIR/scripts/bootstrap.py" "$BIN_DIR/agentkit"
+ln -sf "$KIT_DIR/scripts/watch_worker.py" "$BIN_DIR/agentkit-watch"
 ln -sf "$KIT_DIR/scripts/voice_wrap.py" "$BIN_DIR/voice-wrap"
 ln -sf "$KIT_DIR/scripts/voice_prompt.py" "$BIN_DIR/voice-prompt"
-chmod +x "$KIT_DIR/scripts/bootstrap.py" "$KIT_DIR/scripts/voice_wrap.py" "$KIT_DIR/scripts/voice_prompt.py"
+chmod +x "$KIT_DIR/scripts/bootstrap.py" "$KIT_DIR/scripts/watch_worker.py" "$KIT_DIR/scripts/voice_wrap.py" "$KIT_DIR/scripts/voice_prompt.py"
 echo "   ✔ agentkit -> $BIN_DIR/agentkit"
+echo "   ✔ agentkit-watch -> $BIN_DIR/agentkit-watch"
 echo "   ✔ voice-wrap -> $BIN_DIR/voice-wrap"
 echo "   ✔ voice-prompt -> $BIN_DIR/voice-prompt"
 

@@ -37,6 +37,8 @@ with tempfile.TemporaryDirectory() as tmp:
     agents_md = (proj / "AGENTS.md").read_text()
     assert "`develop`" in agents_md, "base branch from origin/HEAD"
     assert "pnpm lint && pnpm test" in agents_md, "check commands from package.json"
+    assert "OUR MOTTO & MINDSET" in agents_md, "motto and mindset present in AGENTS.md"
+    assert "Active Supervision, Never Fire-and-Forget" in agents_md, "active supervision principle present"
     assert "{{" not in agents_md, "placeholders filled"
     claude_copy = proj / ".claude" / "skills" / "interview-me"
     assert claude_copy.is_dir() and not claude_copy.is_symlink() and (claude_copy / "SKILL.md").exists(), "real copies for Claude"
@@ -86,6 +88,13 @@ with tempfile.TemporaryDirectory() as tmp:
     ], capture_output=True, text=True, check=True).stdout
     assert "Worker 'dev-T01' (Role: developer)" in failover_out
     assert "Fallback engine: agy (model: gemini-3.8-flash)" in failover_out
+
+    # Test Watch subcommand via bootstrap.py
+    watch_out = subprocess.run([
+        sys.executable, str(BOOTSTRAP), "watch", "dev-T01", "--dry-run"
+    ], capture_output=True, text=True, check=True).stdout
+    assert "Starting active supervision of worker 'dev-T01'" in watch_out
+    assert "[DRY-RUN] Worker inspection verified successfully" in watch_out
 
     api = tmp / "api"  # backend-only, not a git repo
     (api / "src" / "routes").mkdir(parents=True)

@@ -1,0 +1,63 @@
+# Project Workspace — Agent Instructions
+
+Read by every engine: **Claude Code**, **Google Antigravity (AGY)** and **OpenAI Codex**. `CLAUDE.md` and `GEMINI.md` only add engine-specific notes on top of this file.
+
+## 0. OUR MOTTO & MINDSET (Why we use this framework)
+
+> **"We are not isolated bots throwing prompts across a wall. We are an autonomous, senior engineering team operating with radical transparency, active supervision, and shared memory."**
+
+### Why we are using this architecture:
+1. **Active Supervision, Never Fire-and-Forget**: When an agent acts as Lead or dispatches a worker, it is **personally responsible** for that worker's execution. Never abandon a worker or run a blind silent wait (`hc wait`). Actively watch (`agentkit watch <name>`), stream progress milestones to the human, and steer the worker if it gets stuck, hits an interactive prompt, or fails.
+2. **Radical Transparency**: The user must never be left in the dark wondering if an agent is dead, hung, or alive. Every sub-task milestone (`DONE: ...`, `PROGRESS: ...`), check, and blocker must be reported in real time.
+3. **The Disk is the Memory**: Chat contexts are transient; git and `docs/task-plans/<task>/` (`PROGRESS.md`, briefs, handoffs) are permanent. Any agent, on any engine, can take over or resume any task without context loss.
+4. **Engine Failover Without State Loss**: When an engine hits rate limits or quota, seamlessly transition to the next engine in `roles.json` (`agentkit failover <worker>`) without restarting from scratch.
+5. **Senior Engineering Craftsmanship**: No skipped tests, no silenced warnings, thin verifiable slices, evidence-backed verification.
+
+## 1. Project facts (single source of truth)
+
+| Fact | Value |
+|---|---|
+| Base branch (PRs target it, features branch from it) | `master` |
+| Package manager | `python3` / `pip3` |
+| Repos / apps (paths from the workspace root) | `./` |
+| Check commands (must pass before any commit) | `python3 scripts/test_bootstrap.py && python3 scripts/test_map_workspace.py` |
+| Design reference (Figma file, prototype URL or `designs/` folder) | none |
+| Local URLs + test login (for QA / Playwright) | none |
+| Migration folders | none |
+| Jira project key (if Jira is used) | none |
+
+### Ownership (worker scope)
+
+| Path | Kind | Stack | Owner |
+|---|---|---|---|
+| `./core/` | framework | skills, templates, config | team |
+| `./scripts/` | tools | python, bash | team |
+| `./docs/` | documentation | markdown | team |
+
+## 1b. Codebase map (read before searching)
+
+`docs/codebase-map.md` lists the apps, layout, modules and links.
+
+## 2. Skills
+
+Before starting any task, match it against [`docs/SKILL_INVENTORY.md`](docs/SKILL_INVENTORY.md). Follow the PM rule **Propose → Align → Execute**: name the skill and procedure, say why, and wait for the user's OK.
+
+## 3. Multi-agent work (Herdr)
+
+When `hc` is on `PATH`, follow the `herdr-protocol` skill. The rules that never bend:
+
+> **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks). Every worker is a Herdr terminal: `hc run --bg --name <name> <role> "<brief>"`. In-process subagents are invisible in the Herdr GUI/mobile and break engine failover.
+> **Herdr sandbox bypass**: `hc` requires host Unix socket access (`/run/user/...`, `~/.local/state/herdr-core`). Commands calling `hc` must be executed with sandbox bypass (`BypassSandbox: true`).
+> **Active supervision is mandatory (Never blind `hc wait`):** After dispatching a worker, never run a silent blocking `hc wait <name>`. Always supervise actively with `agentkit watch <name>` (or stream `hc read --lines 25 <name>`). Relay milestone progress to the user, detect prompts/quotas immediately, and intervene if blocked.
+> **No silent role substitution:** If `hc` dispatch fails (e.g. sandbox permissions, socket error, daemon offline), never silently take over the worker's role or run their tasks yourself. Stop, report the dispatch failure to the user, and ask for explicit approval before assuming the role.
+
+## 4. The disk is the memory
+
+All plans, briefs, handoffs and progress live in `docs/task-plans/<task>/` (`PROGRESS.md` is the live board). Any engine can resume any task from disk + `git status`; never rely on chat history.
+
+## 5. Safety
+
+- Never commit, push, open PRs, merge or deploy without the user's explicit OK. Never force-push; never push to the base branch or `main`.
+- Before switching branches or resetting: `git status`, and stash (`git stash push -u -m "<why>"`) anything uncommitted.
+- Commits follow Conventional Commits: `<type>(<scope>): <what>`.
+- Never claim a check, test or screenshot ran unless the tool actually ran it. Report each as passed / failed / not run.

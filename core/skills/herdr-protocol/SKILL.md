@@ -51,15 +51,23 @@ Also tell it: *print `DONE: <sub-task>` after each sub-task, and report with `hc
 
 No handoff file = the work counts as **partial**.
 
-## 4. Wait, read, verify
+## 4. Active supervision, wait, verify (Never blind wait)
+
+**Never run a blind `hc wait <name>`**: A blind `hc wait` freezes the coordinator and hides the worker's terminal, leaving both the supervisor and human user in the dark. Always supervise actively:
 
 ```bash
-hc wait <name>            # or: hc wait --children all
-hc read --lines 100 <name>
-hc get <name>             # status
-hc send <name> "<answer>" # answer a worker's question
+# Automated live progress watch, prompt detection & failover alerting:
+agentkit watch <name>
+# or: python3 "$AGENT_WORKSPACE_KIT/scripts/watch_worker.py" <name>
+
+# Manual supervisory tools:
+hc read --lines 25 <name>   # inspect screen & check for prompts/questions
+hc get <name>              # status
+hc send <name> "<answer>"  # steer or answer a worker's question
 ```
 
+- While a worker executes, stream milestones (`DONE: ...`, `PROGRESS: ...`) to the user.
+- If a worker is blocked, waiting for input, or in a loop, steer it immediately with `hc send`.
 - Read the handoff **and the changed files**. Never trust a summary alone.
 - A `partial`/`blocked` handoff is never evidence for the next step. Keep it; don't discard partial work.
 - If one worker is blocked, independent workers continue.

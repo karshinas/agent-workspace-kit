@@ -69,15 +69,21 @@ def safe_stdout_write(data: bytes):
             pass
 
 
-def detect_herdr_terminal() -> str | None:
-    """Auto-detect the active Herdr terminal ID (e.g. 't115') via env or process tree."""
+class HerdrContext:
+    def __init__(self, address: str | None, orig_where: str | None = None):
+        self.address = address
+        self.orig_where = orig_where
+
+
+def detect_herdr_terminal() -> HerdrContext:
+    """Auto-detect the active Herdr terminal ID and initial 'where' label."""
     for var in ("HERDR_TERMINAL", "HC_TERMINAL", "HERDR_TERM"):
         val = os.environ.get(var)
         if val:
-            return val.strip()
+            return HerdrContext(val.strip(), None)
 
     if not shutil.which("hc"):
-        return None
+        return HerdrContext(None, None)
 
     try:
         my_pids: set[int] = set()
@@ -87,40 +93,61 @@ def detect_herdr_terminal() -> str | None:
             stat_path = f"/proc/{curr_pid}/stat"
             if not os.path.exists(stat_path):
                 break
-            with open(stat_path, "r", encoding="utf-8") as f:
-                parts = f.read().split()
-                ppid = int(parts[3])
-                if ppid == curr_pid or ppid <= 1:
-                    break
-                curr_pid = ppid
+            try:
+                with open(stat_path, "r", encoding="utf-8") as f:
+                    parts = f.read().split()
+                    ppid = int(parts[3])
+                    if ppid == curr_pid or ppid <= 1:
+                        break
+                    curr_pid = ppid
+            except Exception:
+                break
 
         res = subprocess.run(["hc", "ls", "--json"], capture_output=True, text=True, timeout=2.0)
         if res.returncode == 0 and res.stdout.strip():
             data = json.loads(res.stdout)
             terminals = data.get("terminals", [])
             for t in terminals:
-                t_pid = t.get("pid")
-                fg_pid = t.get("foreground", {}).get("pid") if isinstance(t.get("foreground"), dict) else None
                 addr = t.get("address")
-                if addr and ((t_pid and t_pid in my_pids) or (fg_pid and fg_pid in my_pids)):
-                    return addr
+                if not addr:
+                    continue
+                g = subprocess.run(["hc", "get", addr, "--json"], capture_output=True, text=True, timeout=1.0)
+                if g.returncode == 0 and g.stdout.strip():
+                    info = json.loads(g.stdout)
+                    t_pid = info.get("pid")
+                    fg_pid = (info.get("foreground") or {}).get("pid")
+                    if (t_pid and t_pid in my_pids) or (fg_pid and fg_pid in my_pids):
+                        return HerdrContext(addr, t.get("where"))
     except Exception:
         pass
-    return None
+    return HerdrContext(None, None)
 
 
-def set_herdr_label(status_text: str | None, terminal: str | None = None):
-    """Sets or clears Herdr terminal label asynchronously (e.g. hc label <t> voice="...")."""
+def set_herdr_label(status_text: str | None, terminal: HerdrContext | str | None = None):
+    """Sets or clears Herdr terminal label and 'where' status for live GUI feedback."""
     if not shutil.which("hc"):
         return
-    term = terminal or detect_herdr_terminal()
-    if not term:
+
+    term_addr: str | None = None
+    orig_where: str | None = None
+
+    if isinstance(terminal, HerdrContext):
+        term_addr = terminal.address
+        orig_where = terminal.orig_where
+    elif isinstance(terminal, str):
+        term_addr = terminal
+
+    if not term_addr:
         return
+
     try:
         if status_text:
-            cmd = ["hc", "label", term, f"voice={status_text}"]
+            display_where = f"{status_text} · {orig_where}" if orig_where else status_text
+            cmd = ["hc", "label", term_addr, f"voice={status_text}", f"where={display_where}"]
         else:
-            cmd = ["hc", "label", term, "voice="]
+            cmd = ["hc", "label", term_addr, "voice="]
+            if orig_where:
+                cmd.append(f"where={orig_where}")
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass

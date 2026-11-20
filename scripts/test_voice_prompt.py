@@ -100,22 +100,23 @@ class TestVoiceWrap(unittest.TestCase):
 
     @patch.dict(os.environ, {"HERDR_TERMINAL": "t117"})
     def test_detect_herdr_terminal_env(self):
-        term = voice_wrap.detect_herdr_terminal()
-        self.assertEqual(term, "t117")
+        ctx = voice_wrap.detect_herdr_terminal()
+        self.assertEqual(ctx.address, "t117")
 
     @patch("voice_wrap.subprocess.Popen")
     @patch("voice_wrap.shutil.which", return_value="/bin/hc")
     def test_set_herdr_label(self, mock_which, mock_popen):
-        voice_wrap.set_herdr_label("🎙️ Recording...", terminal="t115")
+        ctx = voice_wrap.HerdrContext("t115", "fcm / 1")
+        voice_wrap.set_herdr_label("🎙️ Recording...", terminal=ctx)
         mock_popen.assert_called_once()
         cmd = mock_popen.call_args[0][0]
-        self.assertEqual(cmd, ["hc", "label", "t115", "voice=🎙️ Recording..."])
+        self.assertEqual(cmd, ["hc", "label", "t115", "voice=🎙️ Recording...", "where=🎙️ Recording... · fcm / 1"])
 
         mock_popen.reset_mock()
-        voice_wrap.set_herdr_label(None, terminal="t115")
+        voice_wrap.set_herdr_label(None, terminal=ctx)
         mock_popen.assert_called_once()
         cmd = mock_popen.call_args[0][0]
-        self.assertEqual(cmd, ["hc", "label", "t115", "voice="])
+        self.assertEqual(cmd, ["hc", "label", "t115", "voice=", "where=fcm / 1"])
 
     @patch("voice_wrap.subprocess.Popen")
     @patch("voice_wrap.shutil.which", return_value="/bin/notify-send")

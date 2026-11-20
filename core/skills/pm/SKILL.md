@@ -89,7 +89,7 @@ Once the User confirms ("yes", "proceed", "looks good"):
      ```bash
      hc run --bg --name tech-lead tech-lead "Coordinate execution for <task>. Skill: <skill>. Procedure: <procedure>. Report back to PM."
      ```
-   * Wait reactively with `hc wait tech-lead` and monitor `docs/task-plans/<task>/PROGRESS.md` (`herdr-protocol`).
+   * Supervise reactively with `agentkit watch tech-lead` and monitor `docs/task-plans/<task>/PROGRESS.md` (`herdr-protocol`).
    * Small single-agent work (`implement`, `review`, `sync-branch`, `status-update`) needs no Tech Lead: run it directly after approval.
 3. **Milestone Reporting**:
    Present concise progress updates with links to deliverables and verification evidence (UI screenshots, API checks).
