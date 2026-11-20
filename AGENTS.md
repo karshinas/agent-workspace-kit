@@ -12,6 +12,7 @@ Read by every engine: **Claude Code**, **Google Antigravity (AGY)** and **OpenAI
 3. **The Disk is the Memory**: Chat contexts are transient; git and `docs/task-plans/<task>/` (`PROGRESS.md`, briefs, handoffs) are permanent. Any agent, on any engine, can take over or resume any task without context loss.
 4. **Engine Failover Without State Loss**: When an engine hits rate limits or quota, seamlessly transition to the next engine in `roles.json` (`agentkit failover <worker>`) without restarting from scratch.
 5. **Senior Engineering Craftsmanship**: No skipped tests, no silenced warnings, thin verifiable slices, evidence-backed verification.
+6. **Never Ever Assume Things (Zero Assumptions)**: Never silently guess requirements, architecture choices, environment state, or user intent. If something is ambiguous, unconfirmed, or blocked, STOP immediately, state the facts, and ask/verify. Ground every single claim in concrete evidence.
 
 ## 1. Project facts (single source of truth)
 
@@ -49,7 +50,7 @@ When `hc` is on `PATH`, follow the `herdr-protocol` skill. The rules that never 
 > **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks). Every worker is a Herdr terminal: `hc run --bg --name <name> <role> "<brief>"`. In-process subagents are invisible in the Herdr GUI/mobile and break engine failover.
 > **Herdr sandbox bypass**: `hc` requires host Unix socket access (`/run/user/...`, `~/.local/state/herdr-core`). Commands calling `hc` must be executed with sandbox bypass (`BypassSandbox: true`).
 > **Active supervision is mandatory (Never blind `hc wait`):** After dispatching a worker, never run a silent blocking `hc wait <name>`. Always supervise actively with `agentkit watch <name>` (or stream `hc read --lines 25 <name>`). Relay milestone progress to the user, detect prompts/quotas immediately, and intervene if blocked.
-> **No silent role substitution:** If `hc` dispatch fails (e.g. sandbox permissions, socket error, daemon offline), never silently take over the worker's role or run their tasks yourself. Stop, report the dispatch failure to the user, and ask for explicit approval before assuming the role.
+> **No silent role substitution:** If `hc` dispatch fails (e.g. sandbox permissions, socket error, daemon offline), never silently take over the worker's role or run their tasks yourself. If Herdr daemon is stopped (`server stopped`), never assume the user wants you to bypass Herdr. STOP IMMEDIATELY, notify the user that Herdr is offline, and instruct them to run `herdr` or `hc server start`. Only proceed with single-agent execution if the user explicitly orders it.
 
 ## 4. The disk is the memory
 
