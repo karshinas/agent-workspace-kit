@@ -15,6 +15,7 @@ files only change when the code's shape changes.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import html
 import json
 import os
@@ -57,6 +58,13 @@ CALL_ID_RE = re.compile(CALLEE + r"([A-Za-z_]\w*)\s*[,)]")
 CONST_RE = re.compile(r"""\b(?:const|let|var)\s+(\w+)\s*(?::\s*\w+)?\s*=\s*(?:[\w.]+\(\s*)?[`'"](/[^`'"\s]*)[`'"]""")
 TEMPLATE_RE = re.compile(CALLEE + r"`\$\{(\w+)\}(/[^`\s]*)?`")
 TEST_RE = re.compile(r"(\.|/)(test|spec)s?(\.|/)|(^|/)(e2e|__tests__|test-support|fixtures?|__mocks__)/")
+PY_GO_TEST_RE = re.compile(r"(^|/)test_[^/]+\.py$|_test\.(py|go)$")  # conventions only; scan keeps using TEST_RE
+TEST_DIRS = {"tests", "test", "__tests__", "e2e", "spec", "specs"}
+LINT_FILES = {"eslint": (".eslintrc*", "eslint.config.*"), "prettier": (".prettierrc*", "prettier.config.*"),
+              "biome": ("biome.json", "biome.jsonc"), "typescript": ("tsconfig.json",), "editorconfig": (".editorconfig",),
+              "stylelint": (".stylelintrc*", "stylelint.config.*"), "ruff": ("ruff.toml", ".ruff.toml"), "flake8": (".flake8",),
+              "mypy": ("mypy.ini", ".mypy.ini"), "pylint": (".pylintrc", "pylintrc"), "golangci-lint": (".golangci.[yjt]*",)}
+PYPROJECT_TOOL_RE = re.compile(r"^\[tool\.(ruff|black|isort|mypy|pylint)\b", re.M)
 RAW_API_RE = re.compile(r"""[`'"](/api/[^`'"\s?]*)""")
 JS_ROUTE_RE = re.compile(r"""\.(get|post|put|patch|delete|all)\(\s*[`'"](/[^`'"]*)[`'"]""")
 JS_URL_RE = re.compile(r"""\burl:\s*[`'"](/[^`'"]*)[`'"]""")
@@ -153,6 +161,77 @@ def singular(w: str) -> str:
 def tokens(segment: str) -> list[str]:
     stem = re.sub(r"\.[A-Za-z0-9]+$", "", segment)
     return [singular(t) for t in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", stem)]
+
+
+CASES = (("kebab-case", r"[a-z0-9]+(-[a-z0-9]+)+"), ("snake_case", r"[a-z0-9]+(_[a-z0-9]+)+"),
+         ("camelCase", r"[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*"), ("PascalCase", r"[A-Z][a-z0-9]+[A-Za-z0-9]*"))
+
+
+def case_of(stem: str) -> str | None:
+    """Naming case of a file/dir stem; None for names that say nothing (single lowercase word, [param], dunder-only)."""
+    stem = stem.strip("_")
+    if not stem or stem.startswith(("(", "[", "+", "@", ".")) or re.fullmatch(r"[a-z0-9]+", stem):
+        return None
+    return next((c for c, p in CASES if re.fullmatch(p, stem)), "mixed")
+
+
+def dominant(labels: list[str], need: int = 1) -> str | None:
+    if len(labels) < need:
+        return None
+    top, n = Counter(labels).most_common(1)[0]
+    return top if n * 10 >= len(labels) * 6 else "mixed"
+
+
+def app_conventions(root: Path, d: str, app_files: list[str], by_dir: dict) -> dict:
+    inners = [(f, rel_in(d, f)) for f in app_files]
+    stems = defaultdict(list)
+    for f, i in inners:
+        ext = Path(i).suffix
+        if ext in SOURCE_EXT and (c := case_of(Path(i).name.split(".")[0])):
+            stems[ext].append(c)
+    files = {e: c for e, ls in sorted(stems.items()) if (c := dominant(ls, 3))}
+    dir_set = {p for _, i in inners for p in i.split("/")[:-1] if p not in SKIP_DIRS}
+    dirs = dominant([c for p in sorted(dir_set) if (c := case_of(p))], 3)
+    naming = {"files": files, **({"dirs": dirs} if dirs else {})}
+
+    tests = sorted((f, i) for f, i in inners if Path(i).suffix in SOURCE_EXT and (TEST_RE.search(i) or PY_GO_TEST_RE.search(i)))
+    if tests:
+        def suffix(i):
+            n = Path(i).name
+            return (".test" if ".test." in n else ".spec" if ".spec." in n else "test_*" if n.startswith("test_")
+                    else "*_test" if re.search(r"_test\.\w+$", n) else None)
+        sfx = [x for _, i in tests if (x := suffix(i))]
+        tests = {"suffix": dominant(sfx) or "mixed",
+                 "layout": dominant(["tests-dir" if TEST_DIRS & set(i.split("/")[:-1]) else "colocated" for _, i in tests]),
+                 "example": tests[0][0]}
+    else:
+        tests = {"suffix": "none"}
+
+    lint = {}
+    chain = [d]
+    while chain[-1] != ".":
+        chain.append(os.path.dirname(chain[-1]) or ".")
+    for dd in chain:  # nearest dir wins; config file beats manifest key within a dir
+        names = by_dir.get(dd, [])
+        for tool, pats in LINT_FILES.items():
+            hit = next((n for n in names if any(fnmatch.fnmatch(n, p) for p in pats)), None)
+            if hit and tool not in lint:
+                lint[tool] = hit if dd == "." else f"{dd}/{hit}"
+        for man, found in (("package.json", lambda t: [k for k, v in (("prettier", "prettier"), ("eslint", "eslintConfig")) if v in json_or_empty(t)]),
+                           ("pyproject.toml", lambda t: sorted(set(PYPROJECT_TOOL_RE.findall(t))))):
+            if man in names:
+                path = man if dd == "." else f"{dd}/{man}"
+                for tool in found(read(root, path)):
+                    lint.setdefault(tool, path)
+    return {"naming": naming, "tests": tests, "lint": dict(sorted(lint.items()))}
+
+
+def json_or_empty(text: str) -> dict:
+    try:
+        v = json.loads(text)
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
 
 
 def module_key(segment: str) -> str | None:
@@ -358,6 +437,11 @@ def scan(root: Path, cfg: dict) -> dict:
     def nearest(dep: str, d: str) -> str:
         return max(by_name[dep], key=lambda c: len(os.path.commonpath([c, d]) if d != "." and c != "." else ""))
 
+    by_dir = defaultdict(list)
+    for f in files:
+        by_dir[os.path.dirname(f) or "."].append(os.path.basename(f))
+    conventions = {d: app_conventions(root, d, by_app[d], by_dir) for d, a in apps.items() if a["kind"] != "workspace"}
+
     edges = set()
     for d, a in apps.items():
         for dep in a.pop("deps"):
@@ -385,6 +469,7 @@ def scan(root: Path, cfg: dict) -> dict:
         "routes": sorted(routes, key=lambda r: (r["path"], r["method"], r["file"])),
         "calls": sorted(calls, key=lambda c: (c["path"], c["file"])),
         "schemas": sorted(set(schemas)), "migration_dirs": sorted(migration_dirs),
+        "conventions": {"apps": conventions, "repos": {}},
         "modules": modules, "loose_files": len(loose), "warnings": warnings,
     }
 
