@@ -22,41 +22,6 @@
   }
  },
  "calls": [],
- "conventions": {
-  "apps": {
-   ".": {
-    "lint": {},
-    "naming": {
-     "dirs": "kebab-case",
-     "files": {
-      ".py": "snake_case"
-     }
-    },
-    "tests": {
-     "example": "scripts/test_autofill.py",
-     "layout": "colocated",
-     "suffix": "test_*"
-    }
-   }
-  },
-  "repos": {
-   ".": {
-    "commits": {
-     "commitlint": null,
-     "style": "conventional",
-     "types": [
-      "chore",
-      "docs",
-      "feat",
-      "fix",
-      "refactor",
-      "test"
-     ]
-    },
-    "hooks": []
-   }
-  }
- },
  "edges": [],
  "folders": {
   "core": {
@@ -85,32 +50,6 @@
  "shape": {
   "apps": {
    ".": "library"
-  },
-  "conventions": {
-   "apps": {
-    ".": {
-     "lint": [],
-     "naming": {
-      "dirs": "kebab-case",
-      "files": {
-       ".py": "snake_case"
-      }
-     },
-     "tests": {
-      "layout": "colocated",
-      "suffix": "test_*"
-     }
-    }
-   },
-   "repos": {
-    ".": {
-     "commits": {
-      "commitlint": null,
-      "style": "conventional"
-     },
-     "hooks": []
-    }
-   }
   },
   "migration_dirs": [],
   "modules": [],
