@@ -40,6 +40,17 @@ with tempfile.TemporaryDirectory() as tmp:
         "backend/apps/api/src/server.ts": "app.listen()",
         "frontend/src/components/members/MemberFormModal.tsx": "api.get(`/api/v1/members/${id}`); axios.post('/api/v1/members/', d)",
         "frontend/src/lib/members-api.ts": "fetch(`${API}/api/v1/members`); fetch('/api/v1/billing/invoices'); m.get('key')",
+        "frontend/src/lib/members-api.test.ts": "test('x', () => {})",
+        "frontend/src/lib/billing-api.test.tsx": "test('y', () => {})",
+        "frontend/src/lib/billing-api.ts": "export const x = 1",
+        "frontend/eslint.config.mjs": "export default []",
+        ".prettierrc": "{}",
+        "backend/worker/pyproject.toml": "[project]\nname = 'worker'\n[tool.ruff]\nline-length = 100\n",
+        "backend/worker/tests/test_jobs.py": "def test_a(): pass",
+        "backend/worker/tests/test_queue.py": "def test_b(): pass",
+        "backend/worker/src/job_runner.py": "x = 1",
+        "backend/worker/src/queue_client.py": "x = 2",
+        "backend/worker/src/retry_policy.py": "x = 3",
         "backend/package.json": {"name": "backend", "private": True, "workspaces": ["apps/*", "packages/*"]},
         "backend/apps/api/package.json": {"name": "api", "dependencies": {"fastify": "5", "@acme/db": "*"}, "scripts": {"test": "vitest"}},
         "backend/apps/api/src/routes/members/index.ts": "app.get('/api/v1/members', h); app.get('/api/v1/members/:id', h); app.post('/api/v1/members', h)",
@@ -56,7 +67,8 @@ with tempfile.TemporaryDirectory() as tmp:
     print(run(ws).stdout.strip(), f"({time.time() - start:.2f}s)")
     m = json.loads((ws / "docs/codebase-map.json").read_text())
     kinds = {d: a["kind"] for d, a in m["apps"].items()}
-    assert kinds == {"frontend": "frontend", "backend": "workspace", "backend/apps/api": "backend", "backend/packages/db": "library"}, kinds
+    assert kinds == {"frontend": "frontend", "backend": "workspace", "backend/apps/api": "backend", "backend/packages/db": "library",
+                     "backend/worker": "library"}, kinds
     assert ["frontend", "backend/apps/api", "calls API"] in m["edges"], m["edges"]
     assert ["backend/apps/api", "backend/packages/db", "uses"] in m["edges"], m["edges"]
     mod = m["modules"]["member"]
@@ -66,6 +78,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert mod["unmatched"] == ["/api/v1/billing/invoices"], mod["unmatched"]
     assert "backend/packages/db/drizzle" in m["migration_dirs"]
     assert not any(c["path"] == "key" for c in m["calls"]), "non-URL .get() ignored"
+    conv = m["conventions"]
+    assert conv["repos"] == {} and "backend" not in conv["apps"], conv
+    fe = conv["apps"]["frontend"]
+    assert fe["naming"] == {"files": {".ts": "kebab-case"}}, fe["naming"]  # .tsx has 2 samples: omitted
+    assert fe["tests"] == {"suffix": ".test", "layout": "colocated", "example": "frontend/src/lib/billing-api.test.tsx"}, fe["tests"]
+    assert fe["lint"] == {"eslint": "frontend/eslint.config.mjs", "prettier": ".prettierrc"}, fe["lint"]
+    wk = conv["apps"]["backend/worker"]
+    assert wk["naming"]["files"] == {".py": "snake_case"}, wk["naming"]
+    assert wk["tests"] == {"suffix": "test_*", "layout": "tests-dir", "example": "backend/worker/tests/test_jobs.py"}, wk["tests"]
+    assert wk["lint"] == {"prettier": ".prettierrc", "ruff": "backend/worker/pyproject.toml"}, wk["lint"]
+    assert conv["apps"]["backend/apps/api"]["tests"] == {"suffix": "none"}
     assert "infra" in m["folders"] and "docs" in m["folders"]
     assert m["apps"]["frontend"]["entries"] == ["src/app/layout.tsx"], m["apps"]["frontend"]["entries"]
     assert m["apps"]["backend/apps/api"]["entries"] == ["src/server.ts"], m["apps"]["backend/apps/api"]["entries"]
