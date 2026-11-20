@@ -42,7 +42,7 @@ IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 SKIP_GROUPS = {
     "jira": {"jira-setup", "jira-ticket", "jira-work", "jira-test"},
     "figma": {"figma-setup"},
-    "ui": {"verify-ui", "frontend-ui-engineering", "browser-testing-with-devtools"},
+    "ui": {"verify-ui", "frontend-ui-engineering", "browser-testing-with-devtools", "accessibility-engineering"},
 }
 MAPPER = Path(".agents/skills/codebase-map/scripts/map_workspace.py")
 
