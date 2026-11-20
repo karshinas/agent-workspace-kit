@@ -523,22 +523,23 @@ def scan(root: Path, cfg: dict) -> dict:
         "routes": sorted(routes, key=lambda r: (r["path"], r["method"], r["file"])),
         "calls": sorted(calls, key=lambda c: (c["path"], c["file"])),
         "schemas": sorted(set(schemas)), "migration_dirs": sorted(migration_dirs),
-        "conventions": {"apps": conventions, "repos": {rel_path(root, r): repo_conventions(r) for r in sorted(project_repos(root, cfg), key=lambda r: rel_path(root, r))}},
+        "conventions": {"apps": conventions, "repos": {rel_path(root, r): repo_conventions(r) for r in project_repos(root, cfg)}},
         "modules": modules, "loose_files": len(loose), "warnings": warnings,
     }
 
 
 def commit_style(subjects: list[str]) -> dict:
-    hits = [m.group(1) for s in subjects if (m := re.match(r"(\w+)(?:\([^)]*\))?!?: ", s))]
+    hits = [m.group(1) for s in subjects if (m := re.match(r"([a-z]+)(?:\([^)]*\))?!?: ", s))]
     if not subjects:
         return {"style": "unknown"}
     return {"style": "conventional", "types": sorted(set(hits))} if 5 * len(hits) >= 4 * len(subjects) else {"style": "free-form"}
 
 
 def repo_conventions(repo: Path) -> dict:
+    # shortcut: reads HEAD, so --check goes stale after a commit that changes style/types until the next MAP; accepted (03 §5)
     out = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", "--format=%s", "-50", "HEAD"], capture_output=True, text=True)
     commits = commit_style(out.stdout.splitlines() if not out.returncode else [])
-    commits["commitlint"] = next((p.name for p in sorted([*repo.glob("commitlint.config.*"), *repo.glob(".commitlintrc*")])), None)
+    commits["commitlint"] = next((p.name for p in sorted(p for p in [*repo.glob("commitlint.config.*"), *repo.glob(".commitlintrc*")] if p.is_file())), None)
     try:
         pkg = json.loads((repo / "package.json").read_text())
     except (OSError, ValueError):
@@ -613,8 +614,35 @@ def merge_modules(modules: dict, cfg: dict) -> dict:
 
 # ---------- review tracking ----------
 
+def conv_shape(v):
+    """Labels only: no examples or commit types; lint and aliases reduced to sorted names."""
+    if not isinstance(v, dict):
+        return v
+    return {k: sorted(x) if k in ("lint", "aliases") else conv_shape(x) for k, x in v.items() if k not in ("example", "types")}
+
+
+def conv_flat(v, p="") -> dict:
+    if not isinstance(v, dict):
+        return {p: v}
+    return {k2: x for k, s in v.items() for k2, x in conv_flat(s, f"{p}[{k}]" if k.startswith(".") else f"{p}.{k}" if p else k).items()}
+
+
+def conv_val(v) -> str:
+    return ", ".join(map(str, v)) if isinstance(v, list) and v else "none" if v in (None, []) else str(v)
+
+
+def conv_items(old: dict, new: dict) -> list[str]:
+    items = []
+    for kind, word in (("apps", "app"), ("repos", "repo")):
+        for d in sorted(set(old.get(kind, {})) & set(new.get(kind, {}))):
+            a, b = conv_flat(old[kind][d]), conv_flat(new[kind][d])
+            items += [f"{word} `{d}`: convention `{k}` changed `{conv_val(a.get(k))}` → `{conv_val(b.get(k))}`: update its `<app>-rules`"
+                      for k in sorted(a.keys() | b.keys()) if conv_val(a.get(k)) != conv_val(b.get(k))]
+    return items
+
+
 def shape(m: dict) -> dict:
-    return {"apps": {d: a["kind"] for d, a in m["apps"].items()}, "modules": sorted(m["modules"]),
+    return {"conventions": conv_shape(m["conventions"]), "apps": {d: a["kind"] for d, a in m["apps"].items()}, "modules": sorted(m["modules"]),
             "route_groups": sorted({r["group"] for r in m["routes"]}), "migration_dirs": m["migration_dirs"]}
 
 
@@ -630,6 +658,8 @@ def review_items(old: dict, new: dict) -> list[str]:
     items += [f"module `{k}` gone" for k in old["modules"] if k not in new["modules"]]
     items += [f"new route group `{g}`" for g in new["route_groups"] if g not in old["route_groups"]]
     items += [f"new migration folder `{d}`" for d in new["migration_dirs"] if d not in old["migration_dirs"]]
+    if "conventions" in old and "conventions" in new:  # old maps predate conventions: no flood on upgrade
+        items += conv_items(old["conventions"], new["conventions"])
     return items
 
 
@@ -637,6 +667,23 @@ def review_items(old: dict, new: dict) -> list[str]:
 
 def md_cell(s: str) -> str:
     return s.replace("|", "\\|")
+
+
+def conv_md_app(c: dict) -> list[str]:
+    n, t, i, mod = c.get("naming", {}), c.get("tests", {}), c.get("imports", {}), c.get("modules", {})
+    files = ", ".join(f"`{e}` {v}" for e, v in n.get("files", {}).items())
+    ex = f" (`{t['example'].rsplit('/', 1)[-1]}`)" if "example" in t else ""
+    imp = " ".join(x for x in (i.get("internal"), "(" + ", ".join(f"`{a}`" for a in i["aliases"]) + ")" if i.get("aliases") else "") if x)
+    parts = [files and f"files {files}", n.get("dirs") and f"dirs {n['dirs']}",
+             t and f"tests {t['suffix']}" + (f" {t['layout']}" if "layout" in t else "") + ex, imp and f"imports {imp}",
+             c.get("lint") and "lint " + ", ".join(c["lint"]), mod.get("layers") and "modules " + " → ".join(mod["layers"])]
+    return [md_cell(p) for p in parts if p]
+
+
+def conv_md_repo(c: dict) -> list[str]:
+    cm = c["commits"]
+    return [md_cell(p) for p in (f"commits {cm['style']}" + (f" ({', '.join(cm['types'])})" if cm.get("types") else ""),
+                                 f"commitlint {cm['commitlint'] or 'none'}", "hooks " + (", ".join(c["hooks"]) or "none"))]
 
 
 def render_md(m: dict) -> str:
@@ -669,6 +716,11 @@ def render_md(m: dict) -> str:
             continue
         entry = f" · entry: {', '.join(f'`{e}`' for e in a['entries'])}" if a["entries"] else ""
         L.append(f"- **`{d}`** ({a['kind']}): " + ", ".join(f"`{k}` {n}" for k, n in a["layout"].items()) + entry)
+    L += ["", "## Conventions", ""]
+    for d, c in m["conventions"]["apps"].items():
+        L.append(f"- **`{d}`**: " + " · ".join(conv_md_app(c)))
+    for d, c in m["conventions"]["repos"].items():
+        L.append(f"- repo **`{d}`**: " + " · ".join(conv_md_repo(c)))
     L += ["", f"## Modules ({len(m['modules'])})", "",
           "| Module | Apps | Files | Pages | Endpoints called | Backend route files | Schemas |", "|---|---|---|---|---|---|---|"]
     for k, mod in list(m["modules"].items())[:40]:
