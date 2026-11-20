@@ -82,7 +82,7 @@ def get_git_context() -> str:
     return " | ".join(ctx) if ctx else "No git context"
 
 
-def call_gemini_api(api_key: str, prompt_text: str, audio_bytes: bytes | None = None) -> dict:
+def call_gemini_api(api_key: str, prompt_text: str, audio_bytes: bytes | None = None, timeout: float = 15.0) -> dict:
     """Call Gemini 2.5 Flash API directly using stdlib."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     parts = []
@@ -107,7 +107,7 @@ def call_gemini_api(api_key: str, prompt_text: str, audio_bytes: bytes | None = 
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         result = json.loads(resp.read().decode("utf-8"))
         text = result["candidates"][0]["content"]["parts"][0]["text"]
         return json.loads(text)
@@ -135,8 +135,16 @@ def call_agy_cli(prompt_text: str) -> dict:
     return json.loads(clean.strip())
 
 
-def transcribe_audio(wav_path: str, api_key: str | None = None, timeout_sec: float = 4.0) -> str:
+def transcribe_audio(
+    wav_path: str,
+    api_key: str | None = None,
+    timeout_sec: float = 4.0,
+    timeout: float | None = None,
+) -> str:
     """Transcribes audio file to text using Gemini API or SpeechRecognition with fast timeout."""
+    if timeout is not None:
+        timeout_sec = timeout
+
     if not os.path.exists(wav_path) or os.path.getsize(wav_path) < 2000:
         return ""
 
@@ -146,7 +154,7 @@ def transcribe_audio(wav_path: str, api_key: str | None = None, timeout_sec: flo
             with open(wav_path, "rb") as f:
                 audio_bytes = f.read()
             prompt = "Transcribe the audio exactly as spoken. Output ONLY the raw transcript text."
-            res = call_gemini_api(api_key, prompt, audio_bytes=audio_bytes)
+            res = call_gemini_api(api_key, prompt, audio_bytes=audio_bytes, timeout=timeout_sec)
             if isinstance(res, dict) and "elevated_prompt" in res:
                 return res.get("elevated_prompt", "").strip()
             return str(res).strip()

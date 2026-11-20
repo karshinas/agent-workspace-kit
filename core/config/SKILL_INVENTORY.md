@@ -67,6 +67,8 @@ Written per project by `agent-architect` from the real code; they live only in t
 
 ## Tier 3 · Engineering craftsmanship
 
+> **Attribution:** Skills in Tier 3 are adapted from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (Addy Osmani, MIT License). See [ATTRIBUTION.md](../../ATTRIBUTION.md) for full credits.
+
 | Skill | Use when |
 |---|---|
 | `using-agent-skills` | Starting a session: core operating behaviours and how skills chain |

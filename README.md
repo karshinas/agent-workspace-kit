@@ -68,6 +68,19 @@ agentkit --update              # pull kit improvements later
 agentkit /other/project        # or pass a path
 ```
 
+### Push-to-Talk Voice & Technical Communication Coach
+
+Hold `Ctrl + Space` while speaking to any coding agent:
+```bash
+voice-wrap agy          # Launch Antigravity CLI with Hold-to-Talk & live status
+voice-wrap claude       # Launch Claude Code
+voice-wrap codex        # Launch OpenAI Codex
+voice-wrap hc           # Wrap Herdr attach or terminal
+```
+- Transcribes and elevates colloquial speech into senior engineering vocabulary.
+- Live non-intrusive status: terminal title bar animation, `hc label` badges, desktop toast alerts, and inline HUD.
+- Thread-safe output and bracketed paste injection ensuring 100% stable layouts in Ink, Bubble Tea, and Ratatui.
+
 The bootstrapper:
 1. Detects the stack and package manager.
 2. Registers the Herdr templates in `~/.config/herdr-core/templates/`.
@@ -95,6 +108,10 @@ agent-workspace-kit/
     └── test_map_workspace.py  # self-check for the codebase-map scanner
 ```
 
+## Acknowledgements & Attribution
+
+This project incorporates and adapts engineering craftsmanship workflows from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) by Addy Osmani, licensed under the MIT License. See [ATTRIBUTION.md](ATTRIBUTION.md) for detailed credits.
+
 ## License
 
-MIT
+MIT (see [LICENSE](LICENSE))

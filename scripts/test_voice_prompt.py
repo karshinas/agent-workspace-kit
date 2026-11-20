@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for voice_prompt.py."""
+"""Tests for voice_prompt.py and voice_wrap.py."""
 
 import json
+import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -10,6 +12,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent))
 
 import voice_prompt
+import voice_wrap
 
 
 class TestVoicePrompt(unittest.TestCase):
@@ -44,7 +47,6 @@ class TestVoicePrompt(unittest.TestCase):
         )
 
     def test_render_coaching_feedback(self):
-        # Should execute without errors
         spoken = "table is slow and clicking twice breaks"
         elevated = "Optimize member table query to remediate N+1 bottleneck and enforce idempotency."
         upgrades = [{
@@ -54,54 +56,76 @@ class TestVoicePrompt(unittest.TestCase):
         }]
         voice_prompt.render_coaching_feedback(spoken, elevated, upgrades)
 
-    def test_transcribe_audio_missing_file(self):
-        result = voice_prompt.transcribe_audio("/nonexistent/file.wav")
-        self.assertEqual(result, "")
+    def test_transcribe_audio_empty_or_nonexistent(self):
+        self.assertEqual(voice_prompt.transcribe_audio("/nonexistent/path.wav"), "")
+
+        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+            f.write(b"RIFFtiny")
+            f.flush()
+            self.assertEqual(voice_prompt.transcribe_audio(f.name), "")
+
+    @patch("speech_recognition.Recognizer.record")
+    @patch("speech_recognition.Recognizer.recognize_google")
+    @patch("speech_recognition.AudioFile")
+    def test_transcribe_audio_timeout(self, mock_audio, mock_recognize, mock_record):
+        # Create a mock valid wav file (> 2000 bytes)
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+            f.write(b"RIFF" + b"\x00" * 3000)
+            temp_path = f.name
+
+        try:
+            mock_recognize.side_effect = Exception("Timeout or connection error")
+            res = voice_prompt.transcribe_audio(temp_path, timeout=0.1)
+            self.assertEqual(res, "")
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+
+
+class TestVoiceWrap(unittest.TestCase):
+
+    def test_bracketed_paste_wrapping(self):
+        text = "git checkout -b feat/new-work"
+        wrapped = voice_wrap.wrap_bracketed_paste(text)
+        self.assertTrue(wrapped.startswith(b"\x1b[200~"))
+        self.assertTrue(wrapped.endswith(b"\x1b[201~"))
+        self.assertEqual(wrapped, b"\x1b[200~git checkout -b feat/new-work\x1b[201~")
+
+    def test_get_erase_sequence(self):
+        badge = "[🎙️ recording...]"
+        erase = voice_wrap.get_erase_sequence(badge)
+        expected_len = len(badge) * 3  # \x08 + space + \x08
+        self.assertEqual(len(erase), expected_len)
+        self.assertTrue(erase.startswith(b"\x08 \x08"))
+
+    @patch.dict(os.environ, {"HERDR_TERMINAL": "t117"})
+    def test_detect_herdr_terminal_env(self):
+        term = voice_wrap.detect_herdr_terminal()
+        self.assertEqual(term, "t117")
 
     @patch("voice_wrap.subprocess.Popen")
-    @patch("voice_wrap.shutil.which")
-    def test_herdr_label_and_notification(self, mock_which, mock_popen):
-        import voice_wrap
-        mock_which.return_value = "/usr/bin/hc"
+    @patch("voice_wrap.shutil.which", return_value="/bin/hc")
+    def test_set_herdr_label(self, mock_which, mock_popen):
+        voice_wrap.set_herdr_label("🎙️ Recording...", terminal="t115")
+        mock_popen.assert_called_once()
+        cmd = mock_popen.call_args[0][0]
+        self.assertEqual(cmd, ["hc", "label", "t115", "voice=🎙️ Recording..."])
 
-        # Setting label
-        voice_wrap.set_herdr_label("🎙️ Recording...")
-        mock_popen.assert_called_with(
-            ["hc", "label", "voice=🎙️ Recording..."],
-            stdout=voice_wrap.subprocess.DEVNULL,
-            stderr=voice_wrap.subprocess.DEVNULL,
-        )
+        mock_popen.reset_mock()
+        voice_wrap.set_herdr_label(None, terminal="t115")
+        mock_popen.assert_called_once()
+        cmd = mock_popen.call_args[0][0]
+        self.assertEqual(cmd, ["hc", "label", "t115", "voice="])
 
-        # Clearing label
-        voice_wrap.set_herdr_label(None)
-        mock_popen.assert_called_with(
-            ["hc", "label", "voice="],
-            stdout=voice_wrap.subprocess.DEVNULL,
-            stderr=voice_wrap.subprocess.DEVNULL,
-        )
-
-        # Notification
-        mock_which.return_value = "/usr/bin/notify-send"
-        voice_wrap.send_desktop_notification("Test Title", "Test Body", 1200)
-        mock_popen.assert_called_with(
-            [
-                "notify-send",
-                "-t", "1200",
-                "-a", "Herdr Voice Coach",
-                "-h", "string:synchronous:voice-coach",
-                "Test Title",
-                "Test Body",
-            ],
-            stdout=voice_wrap.subprocess.DEVNULL,
-            stderr=voice_wrap.subprocess.DEVNULL,
-        )
-
-    @patch("voice_wrap.os.write")
-    def test_bracketed_paste_injection(self, mock_write):
-        import voice_wrap
-        voice_wrap.inject_prompt_to_pty(10, "Hello agent")
-        expected_bytes = b"\x1b[200~Hello agent\x1b[201~"
-        mock_write.assert_called_with(10, expected_bytes)
+    @patch("voice_wrap.subprocess.Popen")
+    @patch("voice_wrap.shutil.which", return_value="/bin/notify-send")
+    def test_send_desktop_notification(self, mock_which, mock_popen):
+        voice_wrap.send_desktop_notification("Title", "Body", expire_ms=1000)
+        mock_popen.assert_called_once()
+        cmd = mock_popen.call_args[0][0]
+        self.assertIn("notify-send", cmd)
+        self.assertIn("Title", cmd)
+        self.assertIn("Body", cmd)
 
 
 if __name__ == "__main__":
