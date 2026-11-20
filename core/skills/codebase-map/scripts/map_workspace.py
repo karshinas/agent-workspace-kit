@@ -633,10 +633,10 @@ def conv_val(v) -> str:
 
 def conv_items(old: dict, new: dict) -> list[str]:
     items = []
-    for kind, word in (("apps", "app"), ("repos", "repo")):
+    for kind, word, tail in (("apps", "app", "its `<app>-rules`"), ("repos", "repo", "the `<app>-rules` of its apps")):
         for d in sorted(set(old.get(kind, {})) & set(new.get(kind, {}))):
             a, b = conv_flat(old[kind][d]), conv_flat(new[kind][d])
-            items += [f"{word} `{d}`: convention `{k}` changed `{conv_val(a.get(k))}` → `{conv_val(b.get(k))}`: update its `<app>-rules`"
+            items += [f"{word} `{d}`: convention `{k}` changed `{conv_val(a.get(k))}` → `{conv_val(b.get(k))}`: update {tail}"
                       for k in sorted(a.keys() | b.keys()) if conv_val(a.get(k)) != conv_val(b.get(k))]
     return items
 
@@ -658,7 +658,7 @@ def review_items(old: dict, new: dict) -> list[str]:
     items += [f"module `{k}` gone" for k in old["modules"] if k not in new["modules"]]
     items += [f"new route group `{g}`" for g in new["route_groups"] if g not in old["route_groups"]]
     items += [f"new migration folder `{d}`" for d in new["migration_dirs"] if d not in old["migration_dirs"]]
-    if "conventions" in old and "conventions" in new:  # old maps predate conventions: no flood on upgrade
+    if "conventions" in old and "conventions" in new:  # maps saved before conventions have no tree: skip (avoids KeyError and an upgrade flood)
         items += conv_items(old["conventions"], new["conventions"])
     return items
 
@@ -718,7 +718,8 @@ def render_md(m: dict) -> str:
         L.append(f"- **`{d}`** ({a['kind']}): " + ", ".join(f"`{k}` {n}" for k, n in a["layout"].items()) + entry)
     L += ["", "## Conventions", ""]
     for d, c in m["conventions"]["apps"].items():
-        L.append(f"- **`{d}`**: " + " · ".join(conv_md_app(c)))
+        if (parts := conv_md_app(c)):
+            L.append(f"- **`{d}`**: " + " · ".join(parts))
     for d, c in m["conventions"]["repos"].items():
         L.append(f"- repo **`{d}`**: " + " · ".join(conv_md_repo(c)))
     L += ["", f"## Modules ({len(m['modules'])})", "",

@@ -171,6 +171,15 @@ with tempfile.TemporaryDirectory() as tmp:
     run(ws)
     run(ws, "--ack")
 
+    (ws / "frontend/.husky").rename(ws / "frontend/.husky-off")
+    run(ws)
+    nr = json.loads(jp.read_text())["needs_review"]
+    assert nr == ["repo `frontend`: convention `hooks` changed `husky` → `none`: update the `<app>-rules` of its apps"], nr
+    run(ws, "--ack")
+    (ws / "frontend/.husky-off").rename(ws / "frontend/.husky")
+    run(ws)
+    run(ws, "--ack")
+
     write(ws, {"docs/codebase-map.config.json": {"aliases": {"billing": "members"}}})
     run(ws)
     m = json.loads((ws / "docs/codebase-map.json").read_text())
