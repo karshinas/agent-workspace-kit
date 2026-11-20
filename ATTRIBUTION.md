@@ -27,6 +27,7 @@ The following skills originate from or adapt workflows published in `addyosmani/
 - `source-driven-development`
 - `api-and-interface-design`
 - `frontend-ui-engineering`
+- `accessibility-engineering`
 - `browser-testing-with-devtools`
 - `security-and-hardening`
 - `performance-optimization`

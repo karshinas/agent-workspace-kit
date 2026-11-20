@@ -1,0 +1,54 @@
+{
+ "aliases": {},
+ "apps": {
+  ".": {
+   "commands": {},
+   "entries": [],
+   "files": 116,
+   "kind": "library",
+   "layout": {
+    "./": 9,
+    "core/": 92,
+    "docs/": 6,
+    "scripts/": 9
+   },
+   "name": "agent-workspace-kit",
+   "package": "agent-workspace-kit",
+   "pages": [],
+   "stack": [
+    "python"
+   ]
+  }
+ },
+ "calls": [],
+ "edges": [],
+ "folders": {
+  "core": {
+   "apps": [],
+   "files": 92
+  },
+  "docs": {
+   "apps": [],
+   "files": 6
+  },
+  "scripts": {
+   "apps": [],
+   "files": 9
+  }
+ },
+ "loose_files": 0,
+ "migration_dirs": [],
+ "modules": {},
+ "needs_review": [],
+ "routes": [],
+ "schemas": [],
+ "shape": {
+  "apps": {
+   ".": "library"
+  },
+  "migration_dirs": [],
+  "modules": [],
+  "route_groups": []
+ },
+ "warnings": []
+}

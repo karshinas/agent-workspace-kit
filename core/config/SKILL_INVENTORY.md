@@ -85,6 +85,7 @@ Written per project by `agent-architect` from the real code; they live only in t
 | `source-driven-development` | Checking an approach against official docs before building |
 | `api-and-interface-design` | Designing APIs, module boundaries, public interfaces |
 | `frontend-ui-engineering` | Accessible, responsive production UI |
+| `accessibility-engineering` | WCAG 2.2 AA audit of an existing interface and fixing the violations |
 | `browser-testing-with-devtools` | Inspecting DOM, console, network and performance in a real browser |
 | `security-and-hardening` | Input handling, auth, secrets, OWASP checks |
 | `performance-optimization` | Measured performance work on frontend, backend or DB |
