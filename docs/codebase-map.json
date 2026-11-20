@@ -13,8 +13,8 @@
     "evals/": 20,
     "scripts/": 12
    },
-   "name": "map-conventions-extractor",
-   "package": "map-conventions-extractor",
+   "name": "agent-workspace-kit",
+   "package": "agent-workspace-kit",
    "pages": [],
    "stack": [
     "python"

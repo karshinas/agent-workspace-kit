@@ -7,7 +7,7 @@
 
 | App | Path | Kind | Stack | Commands |
 |---|---|---|---|---|
-| map-conventions-extractor | `.` | library | python | - |
+| agent-workspace-kit | `.` | library | python | - |
 
 ## Top-level folders
 
