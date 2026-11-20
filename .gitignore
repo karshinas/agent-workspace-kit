@@ -3,3 +3,13 @@ __pycache__/
 .agents/
 .claude/
 
+# Logs
+log/
+logs/
+*.log
+
+# Tasks & task plans
+task/
+tasks/
+docs/task-plans/
+
