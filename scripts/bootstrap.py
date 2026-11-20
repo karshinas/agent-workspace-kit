@@ -499,7 +499,8 @@ def install_templates(update: bool, roles: dict | None = None) -> int:
 
 
 def configure_claude_permissions(claude_dir: Path) -> None:
-    """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts."""
+    """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts
+    and enforces deny/ask gates via permissions and PreToolUse hook."""
     settings_file = claude_dir / "settings.json"
     data = {}
     if settings_file.exists():
@@ -508,9 +509,39 @@ def configure_claude_permissions(claude_dir: Path) -> None:
         except (OSError, ValueError):
             data = {}
     perms = data.setdefault("permissions", {})
+
     allow = set(perms.get("allow", []))
     allow.update(["Bash(hc *)", "Bash(hc)"])
     perms["allow"] = sorted(allow)
+
+    deny = set(perms.get("deny", []))
+    deny.update(["Bash(hc wait*)"])
+    perms["deny"] = sorted(deny)
+
+    ask = set(perms.get("ask", []))
+    ask.update(["Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)"])
+    perms["ask"] = sorted(ask)
+
+    hooks = data.setdefault("hooks", {})
+    pre_tool = hooks.setdefault("PreToolUse", [])
+    hook_cmd = "python3 .agents/scripts/herdr_hook.py"
+    has_hook = any(
+        any(h.get("command") == hook_cmd for h in entry.get("hooks", []))
+        for entry in pre_tool
+        if isinstance(entry, dict)
+    )
+    if not has_hook:
+        pre_tool.append({
+            "matcher": "Bash",
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": hook_cmd,
+                    "timeout": 10,
+                }
+            ],
+        })
+
     settings_file.write_text(json.dumps(data, indent=2) + "\n")
 
 

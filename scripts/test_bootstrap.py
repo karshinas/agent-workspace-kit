@@ -56,7 +56,81 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
     assert (proj / ".agents" / "hooks.json").exists(), "hooks.json installed"
     assert (proj / ".agents" / "scripts" / "herdr_hook.py").is_file() and os.access(proj / ".agents" / "scripts" / "herdr_hook.py", os.X_OK), "herdr_hook executable"
-    assert "Bash(hc *)" in (proj / ".claude" / "settings.json").read_text(), "claude settings allow hc"
+    claude_settings = json.loads((proj / ".claude" / "settings.json").read_text())
+    assert "Bash(hc *)" in claude_settings["permissions"]["allow"], "claude settings allow hc"
+    assert "Bash(hc wait*)" in claude_settings["permissions"]["deny"], "claude settings deny hc wait"
+    assert "Bash(git push*)" in claude_settings["permissions"]["ask"], "claude settings ask git push"
+    assert "Bash(gh pr create*)" in claude_settings["permissions"]["ask"], "claude settings ask gh pr create"
+    assert "Bash(gh pr merge*)" in claude_settings["permissions"]["ask"], "claude settings ask gh pr merge"
+    assert any(
+        any(h.get("command") == "python3 .agents/scripts/herdr_hook.py" for h in e.get("hooks", []))
+        for e in claude_settings.get("hooks", {}).get("PreToolUse", [])
+    ), "claude settings PreToolUse hook installed"
+
+    # Test settings merge preserves existing entries
+    dummy_claude = tmp / "dummy_claude"
+    dummy_claude.mkdir()
+    (dummy_claude / "settings.json").write_text(json.dumps({
+        "permissions": {
+            "allow": ["Bash(custom_allow)"],
+            "deny": ["Bash(custom_deny)"],
+            "ask": ["Bash(custom_ask)"]
+        }
+    }))
+    sys.path.insert(0, str(BOOTSTRAP.parent))
+    from bootstrap import configure_claude_permissions
+    configure_claude_permissions(dummy_claude)
+    merged_settings = json.loads((dummy_claude / "settings.json").read_text())
+    assert "Bash(custom_allow)" in merged_settings["permissions"]["allow"]
+    assert "Bash(hc *)" in merged_settings["permissions"]["allow"]
+    assert "Bash(custom_deny)" in merged_settings["permissions"]["deny"]
+    assert "Bash(hc wait*)" in merged_settings["permissions"]["deny"]
+    assert "Bash(custom_ask)" in merged_settings["permissions"]["ask"]
+    assert "Bash(git push*)" in merged_settings["permissions"]["ask"]
+
+    # Test hook script execution with Claude and AGY input shapes
+    hook_script_path = proj / ".agents" / "scripts" / "herdr_hook.py"
+    def run_hook(stdin_data: dict) -> dict:
+        out = subprocess.run(
+            [sys.executable, str(hook_script_path)],
+            input=json.dumps(stdin_data),
+            capture_output=True,
+            text=True,
+            check=True
+        ).stdout.strip()
+        return json.loads(out) if out else {}
+
+    # Claude shape tests
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc wait worker"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies hc wait"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git -C . push origin master"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks git -C . push"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git push"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks git push"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "gh pr create --title foo"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks gh pr create"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc run dev 'echo 1'"}})
+    assert res == {}, "Claude hook passes hc run"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git status"}})
+    assert res == {}, "Claude hook passes git status"
+
+    # AGY shape tests
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "hc wait worker"}}})
+    assert res.get("decision") == "deny", "AGY hook denies hc wait"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "hc run dev 'echo 1'"}}})
+    assert res.get("decision") == "allow" and res.get("overwrite", {}).get("BypassSandbox") is True, "AGY hook allows hc with bypass"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "git push origin master"}}})
+    assert res.get("decision") == "ask", "AGY hook asks on git push"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
+    assert res.get("decision") == "ask", "AGY hook asks on general commands"
 
     # Test Custom Role-by-Role (--configure with option 6)
     configure_input = "6\n3\n1\n" + "\n" * 20
