@@ -85,6 +85,31 @@ def read_terminal(worker_name: str) -> dict | None:
         return None
 
 
+def clean_boundary(target: Path, task: str | None) -> tuple[bool, str]:
+    """(ok, reason): no uncommitted changes (PROGRESS.md aside) in the task's worktree, else in `target`. Unreadable git counts as ok."""
+    wt = target / ".worktrees" / task if task else None
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(wt if wt and wt.is_dir() else target), "status", "--porcelain"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except Exception:
+        return True, ""
+    files = [line for line in out.splitlines() if not line.endswith("PROGRESS.md")]
+    return (False, f"Uncommitted changes detected in working tree ({len(files)} files).") if files else (True, "")
+
+
+def resume_brief(task: str, parent: str | None) -> str:
+    return (
+        f"Resume task {task} from docs/task-plans/{task}/PROGRESS.md "
+        f"per Stateless Resume Handshake. Read PROGRESS.md, inspect git diff, "
+        f"and execute remaining tickets. "
+        + (f"Report to your parent terminal {parent} using the reporting tags in your role template. " if parent else "")
+        + "Honour the Gate line in PROGRESS.md: no product code before Go."
+    )
+
+
 def execute_rotate(
     worker_name: str,
     target: Path,
@@ -116,24 +141,15 @@ def execute_rotate(
         print(f" ✔ Resolved task: {task or 'unknown'} ({progress_file})")
 
     # 2. Check clean boundary in git (in the task's worktree when it has one)
-    git_dir = target / ".worktrees" / task if task and (target / ".worktrees" / task).is_dir() else target
-    try:
-        git_diff = subprocess.check_output(
-            ["git", "-C", str(git_dir), "status", "--porcelain"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        uncommitted_files = [line for line in git_diff.splitlines() if not line.endswith("PROGRESS.md")]
-        if uncommitted_files and not force:
-            print(f"⚠️  Notice: Uncommitted changes detected in working tree ({len(uncommitted_files)} files).")
-            print("   Ensure all completed tickets are committed before context rotation.")
-            if not dry_run:
-                print("   Use --force to bypass this check if uncommitted work is intentionally stashed or preserved.")
-                return 1
-        else:
-            print(" ✔ Git working tree boundary check: CLEAN")
-    except Exception:
-        pass
+    ok, reason = clean_boundary(target, task)
+    if not ok and not force:
+        print(f"⚠️  Notice: {reason}")
+        print("   Ensure all completed tickets are committed before context rotation.")
+        if not dry_run:
+            print("   Use --force to bypass this check if uncommitted work is intentionally stashed or preserved.")
+            return 1
+    else:
+        print(" ✔ Git working tree boundary check: CLEAN")
 
     # 3. Check Herdr CLI availability
     hc_path = shutil.which("hc")
@@ -163,14 +179,8 @@ def execute_rotate(
         respawn_prefix += ["--label", f"{k}={v}"]
 
     # 5. Formulate resume brief
-    resume_brief = (
-        f"Resume task {task_param} from docs/task-plans/{task_param}/PROGRESS.md "
-        f"per Stateless Resume Handshake. Read PROGRESS.md, inspect git diff, "
-        f"and execute remaining tickets. "
-        + (f"Report to your parent terminal {parent} using the reporting tags in your role template. " if parent else "")
-        + "Honour the Gate line in PROGRESS.md: no product code before Go."
-    )
-    cmd = [*respawn_prefix, role, resume_brief]
+    brief = resume_brief(task_param, parent)
+    cmd = [*respawn_prefix, role, brief]
 
     if dry_run:
         print("\n[DRY-RUN] Context rotation simulation:")
