@@ -161,6 +161,7 @@ ls ../
   project-feature-b/    ← user-settings branch
 
 # When done, merge and clean up
+# Before removing, check for ignored or unpushed files per `sync-branch` → Worktree Removal (remove silently deletes ignored files)
 git worktree remove ../project-feature-a
 ```
 
