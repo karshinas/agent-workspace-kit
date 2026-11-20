@@ -63,6 +63,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
     assert (proj / ".agents" / "hooks.json").exists(), "hooks.json installed"
     assert (proj / ".agents" / "scripts" / "herdr_hook.py").is_file() and os.access(proj / ".agents" / "scripts" / "herdr_hook.py", os.X_OK), "herdr_hook executable"
+    codex_hooks = json.loads((proj / ".codex" / "hooks.json").read_text())
+    assert any("/.agents/scripts/herdr_hook.py" in h.get("command", "")
+               for group in codex_hooks["hooks"]["PreToolUse"] for h in group["hooks"]), "Codex Herdr hook installed"
     claude_settings = json.loads((proj / ".claude" / "settings.json").read_text())
     assert "Bash(hc *)" in claude_settings["permissions"]["allow"], "claude settings allow hc"
     assert "Bash(hc wait*)" in claude_settings["permissions"]["deny"], "claude settings deny hc wait"
@@ -132,6 +135,24 @@ with tempfile.TemporaryDirectory() as tmp:
     cmds = [h["command"] for h in json.loads(old.read_text())["a"]["PreToolUse"][0]["hooks"]]
     assert cmds == [f"python3 {shlex.quote(str(script.resolve()))}", "echo mine"], cmds
 
+    codex_dir = tmp / "codex_hooks"
+    codex_dir.mkdir()
+    codex_script = codex_dir / ".agents" / "scripts" / "herdr_hook.py"
+    codex_config = BOOTSTRAP.parent.parent / "core" / "config" / "codex_hooks.json"
+    codex_hooks_path = codex_dir / ".codex" / "hooks.json"
+    codex_hooks_path.parent.mkdir()
+    foreign_codex = {"matcher": "^Bash$", "hooks": [{"type": "command", "command": "echo foreign"}]}
+    codex_hooks_path.write_text(json.dumps({"hooks": {"PreToolUse": [foreign_codex]}}))
+    from bootstrap import install_codex_hooks
+    for _ in range(2):
+        install_codex_hooks(codex_hooks_path, codex_config, codex_script)
+    codex_installed = json.loads(codex_hooks_path.read_text())["hooks"]["PreToolUse"]
+    assert foreign_codex in codex_installed, "Codex installer preserves foreign hooks"
+    herdr_entries = [entry for entry in codex_installed if any(
+        "herdr_hook.py" in hook.get("command", "") for hook in entry.get("hooks", [])
+    )]
+    assert len(herdr_entries) == 1, "Codex installer deduplicates Herdr hook"
+
     # T-09: effort_flag template vs plain flag
     from failover import build_command
     from bootstrap import template_command
@@ -155,6 +176,27 @@ with tempfile.TemporaryDirectory() as tmp:
             check=True
         ).stdout.strip()
         return json.loads(out) if out else {}
+
+    # Codex hook ensures Bash dispatches retain the current Herdr parent.
+    codex_input = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": "hc run --bg --name dev-demo developer 'brief'"}}
+    hook_env = {**os.environ, "HC_TERMINAL_ID": "lead-demo"}
+    out = subprocess.run([sys.executable, str(hook_script_path)], input=json.dumps(codex_input),
+                         capture_output=True, text=True, check=True, env=hook_env).stdout.strip()
+    codex_result = json.loads(out)
+    updated = codex_result["hookSpecificOutput"]["updatedInput"]["command"]
+    assert "hc run --parent \"$HC_TERMINAL_ID\" --bg" in updated, "Codex hook adds explicit Herdr parent"
+
+    explicit_parent = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                       "tool_input": {"command": "hc run --parent lead-explicit --bg --name dev-demo developer 'brief'"}}
+    out = subprocess.run([sys.executable, str(hook_script_path)], input=json.dumps(explicit_parent),
+                         capture_output=True, text=True, check=True, env=hook_env).stdout.strip()
+    assert (json.loads(out) if out else {}) == {}, "Codex hook leaves explicit Herdr parent unchanged"
+
+    hook_env.pop("HC_TERMINAL_ID", None)
+    out = subprocess.run([sys.executable, str(hook_script_path)], input=json.dumps(codex_input),
+                         capture_output=True, text=True, check=True, env=hook_env).stdout.strip()
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny", "Codex hook blocks detached Herdr dispatch"
 
     # Claude shape tests
     res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc wait worker"}})

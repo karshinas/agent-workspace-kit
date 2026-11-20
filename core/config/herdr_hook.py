@@ -11,6 +11,7 @@ Enforces:
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 
@@ -29,6 +30,7 @@ GH_PR_RE = re.compile(
     PREFIX + r"gh(?:\.exe)?\s+pr\s+(?:create|merge)(?:\s|$|;)",
     re.IGNORECASE
 )
+HC_RUN_RE = re.compile(PREFIX + r"hc(?:\.exe)?(?:\s+-[^\s]+)*\s+run(?:\s|$)", re.IGNORECASE)
 
 DENY_REASON_HC_WAIT = (
     "Blind 'hc wait' is blocked. Always use 'agentkit watch <worker>' for active supervision."
@@ -121,6 +123,42 @@ def handle_agy(tool_name: str, cmd: str) -> dict:
     return {"decision": "ask"}
 
 
+def handle_codex(tool_name: str, cmd: str, terminal_id: str | None = None) -> dict:
+    """Keep Codex Bash-dispatched Herdr workers attached to their current terminal."""
+    if tool_name != "Bash":
+        return {}
+
+    match = HC_RUN_RE.search(cmd or "")
+    if not match:
+        return {}
+
+    command_end = re.search(r"[;&|\n]", cmd[match.end():])
+    invocation = cmd[match.end():match.end() + command_end.start()] if command_end else cmd[match.end():]
+    if re.search(r"(?:^|\s)--parent(?:=|\s)", invocation):
+        return {}
+
+    if not terminal_id:
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    "Cannot attach this worker to a Herdr parent: HC_TERMINAL_ID is missing. "
+                    "Run Codex inside its Herdr terminal, then dispatch with hc run."
+                ),
+            }
+        }
+
+    updated = cmd[:match.end()] + '--parent "$HC_TERMINAL_ID" ' + cmd[match.end():]
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "updatedInput": {"command": updated},
+        }
+    }
+
+
 def main() -> None:
     # Check if run with --check <cmd> for testing/debugging
     if len(sys.argv) > 1:
@@ -130,6 +168,7 @@ def main() -> None:
                 "classification": classify_command(cmd),
                 "claude": handle_claude("Bash", cmd),
                 "agy": handle_agy("run_command", cmd),
+                "codex": handle_codex("Bash", cmd, os.environ.get("HC_TERMINAL_ID")),
             }))
             return
 
@@ -142,6 +181,15 @@ def main() -> None:
         return
 
     if not isinstance(data, dict):
+        return
+
+    # Codex CLI input shape: {"hook_event_name":"PreToolUse","tool_name":"Bash", ...}
+    if data.get("hook_event_name") == "PreToolUse" and "tool_name" in data:
+        tool_input = data.get("tool_input")
+        cmd = tool_input.get("command", "") if isinstance(tool_input, dict) else ""
+        result = handle_codex(data.get("tool_name", ""), cmd, os.environ.get("HC_TERMINAL_ID"))
+        if result:
+            sys.stdout.write(json.dumps(result) + "\n")
         return
 
     # AGY input shape: {"toolCall": {"name": "run_command", "args": {"CommandLine": "..."}}}
