@@ -7,15 +7,20 @@
 
 | App | Path | Kind | Stack | Commands |
 |---|---|---|---|---|
-| agent-workspace-kit | `.` | library | python | - |
+| map-conventions-extractor | `.` | library | python | - |
 
 ## Top-level folders
 
-`core/` 89 · `docs/` 7 · `evals/` 20 · `scripts/` 12
+`core/` 89 · `docs/` 6 · `evals/` 20 · `scripts/` 12
 
 ## Layout (where things live)
 
-- **`.`** (library): `./` 9, `core/` 89, `docs/` 7, `evals/` 20, `scripts/` 12
+- **`.`** (library): `./` 9, `core/` 89, `docs/` 6, `evals/` 20, `scripts/` 12
+
+## Conventions
+
+- **`.`**: files `.py` snake_case · dirs kebab-case · tests test_* colocated (`test_behavioural_evals.py`)
+- repo **`.`**: commits conventional (chore, docs, feat, fix, refactor, test) · commitlint none · hooks none
 
 ## Modules (0)
 

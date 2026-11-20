@@ -142,6 +142,35 @@ with tempfile.TemporaryDirectory() as tmp:
     run(ws, "--ack")
     assert json.loads((ws / "docs/codebase-map.json").read_text())["needs_review"] == []
 
+    # T-04: a flipped convention label is flagged once; maps saved before conventions existed raise nothing
+    assert mw.commit_style(["WIP: a"] * 5)["style"] == "free-form", "WIP: is not a commit type"
+    assert "## Conventions" in (ws / "docs/codebase-map.md").read_text()
+    assert "- **`frontend`**: files `.ts` kebab-case" in (ws / "docs/codebase-map.md").read_text()
+    def rename_tests(a, b):
+        for t in sorted((ws / "frontend/src/lib").glob(f"*{a}*")):
+            t.rename(t.with_name(t.name.replace(a, b)))
+
+    rename_tests(".test.", ".spec.")
+    run(ws)
+    want = "app `frontend`: convention `tests.suffix` changed `.test` → `.spec`: update its `<app>-rules`"
+    nr = json.loads((ws / "docs/codebase-map.json").read_text())["needs_review"]
+    assert nr == [want], nr
+    run(ws, "--ack")
+    rename_tests(".spec.", ".test.")
+    run(ws)
+    run(ws, "--ack")
+    jp = ws / "docs/codebase-map.json"
+    old = json.loads(jp.read_text())
+    del old["shape"]["conventions"]
+    jp.write_text(json.dumps(old))
+    rename_tests(".test.", ".spec.")
+    run(ws)
+    nr = json.loads(jp.read_text())["needs_review"]
+    assert not any("convention" in i for i in nr), nr
+    rename_tests(".spec.", ".test.")
+    run(ws)
+    run(ws, "--ack")
+
     write(ws, {"docs/codebase-map.config.json": {"aliases": {"billing": "members"}}})
     run(ws)
     m = json.loads((ws / "docs/codebase-map.json").read_text())

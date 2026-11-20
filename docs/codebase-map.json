@@ -4,17 +4,17 @@
   ".": {
    "commands": {},
    "entries": [],
-   "files": 137,
+   "files": 136,
    "kind": "library",
    "layout": {
     "./": 9,
     "core/": 89,
-    "docs/": 7,
+    "docs/": 6,
     "evals/": 20,
     "scripts/": 12
    },
-   "name": "agent-workspace-kit",
-   "package": "agent-workspace-kit",
+   "name": "map-conventions-extractor",
+   "package": "map-conventions-extractor",
    "pages": [],
    "stack": [
     "python"
@@ -22,6 +22,41 @@
   }
  },
  "calls": [],
+ "conventions": {
+  "apps": {
+   ".": {
+    "lint": {},
+    "naming": {
+     "dirs": "kebab-case",
+     "files": {
+      ".py": "snake_case"
+     }
+    },
+    "tests": {
+     "example": "scripts/test_behavioural_evals.py",
+     "layout": "colocated",
+     "suffix": "test_*"
+    }
+   }
+  },
+  "repos": {
+   ".": {
+    "commits": {
+     "commitlint": null,
+     "style": "conventional",
+     "types": [
+      "chore",
+      "docs",
+      "feat",
+      "fix",
+      "refactor",
+      "test"
+     ]
+    },
+    "hooks": []
+   }
+  }
+ },
  "edges": [],
  "folders": {
   "core": {
@@ -30,7 +65,7 @@
   },
   "docs": {
    "apps": [],
-   "files": 7
+   "files": 6
   },
   "evals": {
    "apps": [],
@@ -50,6 +85,32 @@
  "shape": {
   "apps": {
    ".": "library"
+  },
+  "conventions": {
+   "apps": {
+    ".": {
+     "lint": [],
+     "naming": {
+      "dirs": "kebab-case",
+      "files": {
+       ".py": "snake_case"
+      }
+     },
+     "tests": {
+      "layout": "colocated",
+      "suffix": "test_*"
+     }
+    }
+   },
+   "repos": {
+    ".": {
+     "commits": {
+      "commitlint": null,
+      "style": "conventional"
+     },
+     "hooks": []
+    }
+   }
   },
   "migration_dirs": [],
   "modules": [],
