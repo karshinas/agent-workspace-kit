@@ -69,17 +69,17 @@ Show kind + plan + model; ask "OK to start?" Then: create the branch from the la
 
 ## Step 6 · Build (loop per plan step)
 
-1. Spawn `developer` (`dev-<KEY>`) with a brief for this step (the 7 items). Answer its questions with `hc send`.
-2. Review its diff yourself (it must match the plan and the repo rules), tick the step, set **Next**, commit locally.
-3. Spawn `reviewer` (`reviewer-<KEY>`) on the diff before moving on. Defects → back to the developer.
+1. Spawn `developer` (`dev-<KEY>`) with a brief for this step (the 7 items per `herdr-protocol` §2; follow `incremental-implementation`). Answer questions with `hc send`.
+2. Review its diff (match plan and project rules), tick the step, set **Next**, commit locally (`refactor`/`feat`/`fix`).
+3. Spawn `reviewer` (`reviewer-<KEY>`) on the diff (`code-review-and-quality` + `code-simplification`) before moving on. Defects → back to the developer.
 
 ## Step 7 · QA
 
-Spawn `qa` (`qa-<KEY>`): verify against the Expected Behaviour lines in `brief.md`, run all check commands plus the e2e/regression suite, and compare the UI with the Figma frames using `verify-ui` → `qa-report.md`. Defects → Step 6 loop → re-test, until green or you need to ask the user. Commit any tests QA added (`test(<module>): …`). Never report green without QA's run.
+Spawn `qa` (`qa-<KEY>`): verify against Expected Behaviour lines in `brief.md`, run check commands plus regression suite, and verify UI using `verify-ui` → `qa-report.md`. Defects → Step 6 loop → re-test. Never report green without QA's run.
 
 ## Step 8 · Report, then wait
 
-Save as `docs/task-plans/<KEY>/report.md` and show it:
+Save as `docs/task-plans/<KEY>/report.md` (see [story-format.md](../../references/story-format.md) for expected behaviour standards) and show it:
 
 ```
 ## <KEY> · <title>   (<kind>, branch <KEY>-…, N commits, not pushed)
@@ -92,22 +92,49 @@ Save as `docs/task-plans/<KEY>/report.md` and show it:
 **Design differences:** Figma vs built, and why (or "matches design").
 **How to check it:** URL, login, clicks, expected result.
 **Open points / risks:** …
-**Proposed PR:** `<type>(<module>): <title> (<KEY>)` + body (Asked / Done / Tests / How to check / Open points).
-**Proposed Jira comment:** Dev completed · branch · PR <link after push> · Asked · Kind · Done (plain words) · Files · Tests · How to check · Open points.
+**Proposed PR:** `<type>(<module>): <title> (<KEY>)` + body.
+**Proposed Jira comment:** Dev completed · branch · PR link · Summary.
 ```
 
 Ask: **"Push this branch, create the PR, post this comment and move <KEY> to Dev Completed?"** Changes requested → Step 6, then report again.
 
 ## Step 9 · Push, PR, Jira (only after yes)
 
+Follow `git-workflow-and-versioning` (+ `sync-branch`):
 1. `git push -u origin <branch>`.
-2. `gh pr create --base <base> --title "…" --body-file docs/task-plans/<KEY>/pr.md` → show the link. No `gh` → push anyway and give the compare link.
-3. Write the comment with the PR link to `docs/task-plans/<KEY>/comment.md` → `JIRA comment <KEY> --file …` → `JIRA move <KEY> "Dev Completed"`.
-4. `PROGRESS.md` → `Status: Dev completed`; commit and push.
-5. Reply: PR link, Jira status, the comment as posted.
+2. `gh pr create --base <base> --title "…" --body-file docs/task-plans/<KEY>/pr.md` → show the link.
+3. Post comment and transition Jira: `JIRA comment <KEY> --file …` → `JIRA move <KEY> "Dev Completed"`.
+4. `PROGRESS.md` → `Status: Dev completed`; commit locally.
+5. Reply: PR link, Jira status, comment as posted.
 
 ## Pausing
 
 User stops mid-way → make **Next** and **Open questions** current and commit locally. Ask whether to push so a teammate can resume (only a pushed branch can be resumed). Offer a Jira comment: "Paused at step N/M on <branch>. Next: …". The status stays In Progress.
 
 Output style: short; tables and bullets. Full text only for the report and anything the user must approve.
+
+## Common Rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "Herdr is offline or failing, so Lead will just write the code and skip dispatching workers" | Forbidden (Silent Role Substitution). If `hc` fails, stop and tell the user to start Herdr; do not silently absorb worker roles. |
+| "The user gave me the Jira ticket, so I can start coding without confirming the plan" | Forbidden. Analysis and plan must be shared before bulk implementation begins. |
+| "Tests take too long or were run in an earlier step, so I will mark checks passed" | Forbidden. Run the project check commands and ticket tests; record real output. |
+| "I'll push the branch and comment on Jira before the user reviews the report" | Enforced by permissions (T-07); a refusal means stop, not work around. Push, PR, and Jira transitions require explicit user confirmation in Step 8. |
+
+## Red Flags
+
+- Starting code implementation before presenting the ticket analysis and plan
+- Taking over developer or reviewer work in the Lead session when Herdr dispatch errors occur
+- Claiming tests or checks passed without output evidence in `report.md`
+- Pushing to origin, creating PRs, or updating Jira status to Dev Completed before user confirmation in Step 8
+
+## Verification
+
+Before concluding ticket work, confirm:
+
+- [ ] Plan and brief were established before starting implementation
+- [ ] Workers were dispatched through Herdr; if Herdr was offline, execution stopped and alerted the user
+- [ ] Check commands and ticket tests were executed and outputs recorded in `report.md`
+- [ ] Branch push, PR creation, and Jira transition were only performed after explicit user sign-off in Step 8
+

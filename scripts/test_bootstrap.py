@@ -52,6 +52,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "command: " in interviewer_template and not interviewer_template.startswith("command: None"), "interviewer template command dynamically resolved"
     assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
     assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
+    assert ">>> check-commands >>>" not in (proj / ".git" / "hooks" / "pre-commit").read_text(), "check hook is opt-in"
+
+    # Test opt-in pre-commit checks flag
+    run(proj, home, "--update", "--install-pre-commit-checks")
+    assert ">>> check-commands >>>" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "opt-in pre-commit checks installed"
+    assert "pnpm lint && pnpm test" in (proj / ".git" / "hooks" / "pre-commit").read_text()
     assert "| `./` | frontend | nextjs |" in agents_md, "Ownership from the map"
     assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
     assert (proj / ".agents" / "hooks.json").exists(), "hooks.json installed"
@@ -132,6 +138,25 @@ with tempfile.TemporaryDirectory() as tmp:
     res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
     assert res.get("decision") == "ask", "AGY hook asks on general commands"
 
+    # Test opt-in pre-commit checks hook (--pre-commit-checks) (T-08)
+    (proj / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `python3 -c 'import sys; sys.exit(1)'` |\n")
+    run(proj, home, "--pre-commit-checks")
+    hook_content = (proj / ".git" / "hooks" / "pre-commit").read_text()
+    assert ">>> check-commands >>>" in hook_content, "pre-commit check hook installed"
+
+    (proj / "test_file.txt").write_text("hello")
+    git(proj, "add", "test_file.txt")
+    commit_res = subprocess.run(["git", "-C", str(proj), "commit", "-m", "should fail check"],
+                                capture_output=True, text=True)
+    assert commit_res.returncode != 0, "failing check blocks git commit"
+    assert "Pre-commit check commands failed" in commit_res.stderr
+
+    (proj / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `python3 -c 'import sys; sys.exit(0)'` |\n")
+    run(proj, home, "--pre-commit-checks")
+    commit_res = subprocess.run(["git", "-C", str(proj), "commit", "-m", "should pass check"],
+                                capture_output=True, text=True)
+    assert commit_res.returncode == 0, "passing check allows git commit"
+
     # Test Custom Role-by-Role (--configure with option 6)
     configure_input = "6\n3\n1\n" + "\n" * 20
     configured_out = run(proj, home, "--configure", input_text=configure_input)
@@ -196,7 +221,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not (api / ".agents" / "skills" / "jira-work").exists(), "--skip jira"
     assert (api / ".agents" / "skills" / "codebase-map").exists() and "no project git repo" in out
 
-    skill = proj / ".agents" / "skills" / "review" / "SKILL.md"
+    assert (proj / ".agents" / "references" / "story-format.md").exists(), "references installed to .agents"
+    assert (proj / ".claude" / "references" / "story-format.md").exists(), "references mirrored to .claude"
+
+    skill = proj / ".agents" / "skills" / "status-update" / "SKILL.md"
     skill.write_text("local edit")
     (proj / "AGENTS.md").write_text("project-owned")
     run(proj, home)
@@ -213,7 +241,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "web-rules will not load: unquoted" in out, "bad frontmatter is reported"
 
     (proj / ".agents" / "skills" / "plan-first-development").mkdir()
-    assert "retired: 'plan-first-development'" in run(proj, home, "--update"), "retired skills flagged"
+    (proj / ".agents" / "skills" / "daily-standup").mkdir()
+    update_out = run(proj, home, "--update")
+    assert "retired: removed 'plan-first-development'" in update_out, "retired skills cleaned on update"
+    assert "retired: removed 'daily-standup'" in update_out
+    assert not (proj / ".agents" / "skills" / "plan-first-development").exists()
+    assert not (proj / ".agents" / "skills" / "daily-standup").exists()
 
 sys.path.insert(0, str(BOOTSTRAP.parent))
 from bootstrap import CORE_SKILLS, frontmatter_problem  # noqa: E402

@@ -1,6 +1,6 @@
 ---
 name: herdr-protocol
-description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Load it whenever you dispatch, supervise or resume Herdr workers (design-driven-development, jira-work, jira-test, review-driven-optimization).
+description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Use when dispatching, supervising or resuming Herdr workers (design-driven-development, jira-work, jira-test, review-driven-optimization).
 ---
 
 # Herdr Protocol
@@ -128,7 +128,7 @@ Done: … · Checks: lint ✓ typecheck ✓ test ✓ · Notes for next agent: �
 
 ## 8. Lead Context Checkpointing & Rotation
 
-As the Technical Lead supervises multi-ticket execution across phases, accumulated tool outputs, worker transcripts, and status checks inevitably bloat the coordinator's context window. To maintain peak reasoning quality and prevent memory saturation without losing state, the Lead rotates its context at clean execution boundaries.
+As the Technical Lead supervises multi-ticket execution across phases, accumulated tool outputs, worker transcripts, and status checks inevitably bloat the coordinator's context window. To maintain peak reasoning quality and prevent memory saturation without losing state, the Lead rotates its context at clean execution boundaries (follow `context-engineering` for context cliff principles; this section defines the `agentkit rotate` mechanics).
 
 ### When to Rotate (Threshold Triggers)
 - **Phase Boundaries**: After all tickets in an execution phase (e.g. Phase 1) are complete and verified.
@@ -150,4 +150,32 @@ If a cold resume fails (e.g., corrupted plan file, unresolvable syntax error in 
 1. **Never Silently Loop**: The system must NOT repeatedly retry or restart in a loop.
 2. **Terminal Preservation**: The failed terminal is preserved intact (never killed or erased) for inspection.
 3. **Hard Alert to PM**: An immediate notification is sent to the PM terminal (`hc send pm "HARD-HALT: <reason>"`) and printed to stderr. Human or PM intervention is required before proceeding.
+
+## Common Rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "The Herdr daemon is stopped or returned an error, so I'll just execute the developer/reviewer role myself" | Forbidden (Silent Role Substitution). If `hc` fails or reports `server stopped`, STOP immediately, report offline state to the user, and prompt them to run `herdr` or `hc server start`. |
+| "The plan is clear enough, I don't need to wait for explicit 'go' approval" | Forbidden. Upfront "go" gate approval is mandatory before any implementation work. |
+| "Tests were passing earlier or are simple, so I can claim they passed without running them" | Forbidden. Never claim a check ran unless executed. Report as passed, failed, or not run with real tool output evidence. |
+| "I'll run `hc wait` or `git push` anyway despite permissions" | Enforced by permissions (T-07); a refusal means stop, not work around. |
+
+## Red Flags
+
+- Dispatch fails (e.g. `server stopped`, socket error, permissions) and the agent immediately starts modifying application code itself
+- Modifying product code, schemas, or tickets before the user explicitly approved the plan with "go"
+- Marking checks or handoff status as "passed" or "verified" without tool execution logs or evidence
+- Attempting to bypass `hc wait` denials with shell loops, sleeps, or in-process subagents
+- Pushing to remote or opening PRs without explicit confirmation
+
+## Verification
+
+Before declaring worker coordination or handoff complete, confirm:
+
+- [ ] All workers were dispatched via Herdr (`hc run`); no in-process subagents were spawned
+- [ ] If any `hc` dispatch failed or Herdr was offline, execution stopped and alerted the user instead of silently substituting roles
+- [ ] Implementation work only began after explicit upfront user approval ("go")
+- [ ] Every check reported as passed was actually executed with command output recorded in the handoff
+- [ ] Active supervision (`agentkit watch`) was used instead of blind `hc wait`
+
 

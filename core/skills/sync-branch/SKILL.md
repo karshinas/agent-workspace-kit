@@ -24,7 +24,7 @@ Dirty tree → `git stash push -u -m "sync-<branch>"` and note the stash ref.
 - **Sync:** `git merge origin/<base>`. Use merge, not rebase, on a branch that's already pushed, unless the team says otherwise.
 
 **Stop and report, don't resolve**, when:
-- two branches added migrations with the same number (`check-migrations`),
+- two branches added migrations with the same number (`migration-numbering`),
 - the conflict touches a schema, an API shape or auth config,
 - you can't be certain which side is correct.
 

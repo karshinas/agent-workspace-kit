@@ -107,6 +107,24 @@ with tempfile.TemporaryDirectory() as tmp:
     run(ws, "--install-hooks", "--quiet")
     assert (ws / ".git/hooks/pre-commit").read_text().count(">>> codebase-map >>>") == 1, "hooks are idempotent"
 
+    # Test pre-commit-checks via map_workspace.py (T-08)
+    write(ws, {"AGENTS.md": "| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `exit 1` |\n"})
+    run(ws, "--pre-commit-checks", "--quiet")
+    assert ">>> check-commands >>>" in (ws / ".git/hooks/pre-commit").read_text(), "check hook installed"
+    assert "exit 1" in (ws / ".git/hooks/pre-commit").read_text()
+    write(ws, {"dummy.txt": "failing commit"})
+    git(ws, "add", "dummy.txt")
+    commit_res = subprocess.run(["git", "-C", str(ws), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "fail"],
+                                capture_output=True, text=True)
+    assert commit_res.returncode != 0, "failing check commands block git commit"
+    assert "Pre-commit check commands failed. Commit aborted." in commit_res.stderr
+
+    # Now change check commands to pass
+    write(ws, {"AGENTS.md": "| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `exit 0` |\n"})
+    run(ws, "--install-hooks", "--quiet")
+    assert "exit 0" in (ws / ".git/hooks/pre-commit").read_text()
+    git(ws, "commit", "-qm", "pass")
+
     write(ws, {"frontend/src/components/ui/button.tsx": "x", "frontend/src/components/ui/button-group.tsx": "x",
                "frontend/src/app/staff/page.tsx": "x", "frontend/src/lib/staff-api.ts": "const BASE = apiUrl('/api/v1/staff');\nhttp.get<Staff[]>(`${BASE}/${id}`)"})
     git(ws, "add", ".gitignore", "infra", "docs/README.md")

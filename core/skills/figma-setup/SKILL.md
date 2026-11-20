@@ -1,6 +1,6 @@
 ---
 name: figma-setup
-description: Guides a teammate step by step to connect Figma to Claude Code with a personal access token (small CLI scripts/figma.py; uses the Figma MCP instead if already connected), so jira-ticket and jira-work can read designs directly from Figma frame links. Checks the connection, gives the exact commands, verifies with a real frame. Use for "/figma-setup", "connect figma", "set up figma", or when a skill says the Figma connection is missing.
+description: Guides a teammate step by step to connect Figma to Claude Code with a personal access token (small CLI scripts/figma.py; uses the Figma MCP instead if already connected), so user-stories and jira-work can read designs directly from Figma frame links. Checks the connection, gives the exact commands, verifies with a real frame. Use for "/figma-setup", "connect figma", "set up figma", or when a skill says the Figma connection is missing.
 ---
 
 # Figma Setup (step by step)
@@ -56,7 +56,7 @@ Works → show the frame name, say "Figma is connected", show the **Cheat sheet*
 | Need | How |
 |---|---|
 | Link for a ticket | Select the frame → right-click → Copy link to selection |
-| Put design in a ticket | `/jira-ticket <task>` asks for the link; it goes in the `Design:` line |
+| Put design in a ticket | `/user-stories <task>` asks for the link; it goes in the `Design:` line |
 | Build from design | `/jira-work <KEY>-xx` reads the `Design:` link automatically |
 | Check connection | `FIGMA check` (or `/mcp` if you use MCP) |
 

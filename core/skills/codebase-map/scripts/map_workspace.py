@@ -714,17 +714,40 @@ def module_report(m: dict, name: str) -> str:
 
 
 HOOK_START, HOOK_END = "# >>> codebase-map >>>", "# <<< codebase-map <<<"
+CHECK_HOOK_START, CHECK_HOOK_END = "# >>> check-commands >>>", "# <<< check-commands <<<"
 
 
-def install_hooks(root: Path, cfg: dict) -> list[str]:
+def extract_check_commands(root: Path) -> str | None:
+    """Extract check commands from AGENTS.md Project facts."""
+    agents_md = root / "AGENTS.md"
+    if not agents_md.is_file():
+        return None
+    try:
+        text = agents_md.read_text()
+    except OSError:
+        return None
+    m = re.search(r"\|\s*Check commands[^|]*\|\s*`?([^`|\n]+)`?\s*\|", text)
+    if not m:
+        return None
+    val = m.group(1).strip()
+    if val and val not in ("_fill in_", "none", "-", "undefined"):
+        return val
+    return None
+
+
+def install_hooks(root: Path, cfg: dict, pre_commit_checks: bool = False) -> list[str]:
     script = Path(__file__).resolve()
     notes = []
+    default_check_cmd = extract_check_commands(root)
+
     for repo in set(find_repos(root)) - set(project_repos(root, cfg)):
         removed = 0
         for name in ("pre-commit", "post-merge", "post-checkout"):
             hook = repo / ".git" / "hooks" / name
-            if hook.is_file() and HOOK_START in (text := hook.read_text()):
-                hook.write_text(re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S))
+            if hook.is_file() and (HOOK_START in (text := hook.read_text()) or CHECK_HOOK_START in text):
+                text = re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S)
+                text = re.sub(rf"\n?{re.escape(CHECK_HOOK_START)}.*?{re.escape(CHECK_HOOK_END)}\n?", "\n", text, flags=re.S)
+                hook.write_text(text)
                 removed += 1
         notes.append(f"{repo}: ignored (ignore_repos)" + (f"; removed codebase-map from {removed} hook(s)" if removed else ""))
     repos = project_repos(root, cfg)
@@ -737,6 +760,7 @@ def install_hooks(root: Path, cfg: dict) -> list[str]:
             notes.append(f"{repo}: uses {'core.hooksPath ' + hooks_path if hooks_path else 'a worktree/.git file'}; "
                          f"add `python3 {script} {root} --quiet` to its pre-commit / post-merge / post-checkout hooks yourself.")
             continue
+        repo_had_checks = False
         for name in ("pre-commit", "post-merge", "post-checkout"):
             block = [HOOK_START, f'python3 "{script}" "{root}" --quiet || true']
             # shortcut: pre-commit maps the working tree (incl. unstaged edits), not just the staged snapshot.
@@ -748,13 +772,28 @@ def install_hooks(root: Path, cfg: dict) -> list[str]:
             try:
                 hook.parent.mkdir(exist_ok=True)
                 text = hook.read_text() if hook.exists() else "#!/bin/sh\n"
-                text = re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S).rstrip("\n")
-                hook.write_text(text + "\n" + "\n".join(block) + "\n")
+                has_existing_checks = CHECK_HOOK_START in text
+                check_block = []
+                if name == "pre-commit" and (pre_commit_checks or has_existing_checks) and default_check_cmd:
+                    repo_had_checks = True
+                    check_block = [
+                        CHECK_HOOK_START,
+                        'echo "Running pre-commit check commands..."',
+                        f'(cd "{root}" && {default_check_cmd}) || {{\n    echo "Pre-commit check commands failed. Commit aborted." >&2\n    exit 1\n}}',
+                        CHECK_HOOK_END,
+                    ]
+                text = re.sub(rf"\n?{re.escape(HOOK_START)}.*?{re.escape(HOOK_END)}\n?", "\n", text, flags=re.S)
+                text = re.sub(rf"\n?{re.escape(CHECK_HOOK_START)}.*?{re.escape(CHECK_HOOK_END)}\n?", "\n", text, flags=re.S).rstrip("\n")
+                full_block = block
+                if name == "pre-commit" and check_block:
+                    full_block = block + check_block
+                hook.write_text(text + "\n" + "\n".join(full_block) + "\n")
                 hook.chmod(0o755)
             except OSError as e:
                 notes.append(f"{repo}: hook {name} could not be written ({e})")
                 continue
-        notes.append(f"{repo}: hooks installed (pre-commit, post-merge, post-checkout)")
+        detail = f" (pre-commit checks: {default_check_cmd})" if repo_had_checks else ""
+        notes.append(f"{repo}: hooks installed (pre-commit, post-merge, post-checkout){detail}")
     return notes
 
 
@@ -765,12 +804,13 @@ def main() -> int:
     ap.add_argument("--module", help="print one module's files, UI -> API -> DB")
     ap.add_argument("--ack", action="store_true", help="clear the Needs review list")
     ap.add_argument("--install-hooks", action="store_true")
+    ap.add_argument("--pre-commit-checks", action="store_true", help="install git pre-commit hook running Check commands from AGENTS.md")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     root = Path(a.workspace).resolve()
 
-    if a.install_hooks:
-        for n in install_hooks(root, load_config(root)):
+    if a.install_hooks or a.pre_commit_checks:
+        for n in install_hooks(root, load_config(root), pre_commit_checks=a.pre_commit_checks):
             print(n)
     m, outputs = build(root)
     if a.module:

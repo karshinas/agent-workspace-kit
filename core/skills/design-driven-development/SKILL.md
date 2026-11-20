@@ -1,11 +1,11 @@
 ---
 name: design-driven-development
-description: The multi-agent feature workflow. User ↔ PM ↔ Tech Lead ↔ Herdr workers (git-sync, developer, reviewer, qa). Understand → explore → plan as numbered tickets grouped into phases → HARD STOP for approval ("go" gate) → autonomous execution across phase tickets with lead context rotation at boundaries → full-stack convergence → user sign-off → commit, sync, PR. Resumable by any engine from disk. Use for any non-trivial feature or fix that spans files/layers or more than one session. For a small single-agent change use `implement`; for a Jira ticket use `jira-work`.
+description: The multi-agent feature workflow. User ↔ PM ↔ Tech Lead ↔ Herdr workers (git-sync, developer, reviewer, qa). Understand → explore → plan as numbered tickets grouped into phases → HARD STOP for approval ("go" gate) → autonomous execution across phase tickets with lead context rotation at boundaries → full-stack convergence → user sign-off → commit, sync, PR. Resumable by any engine from disk. Use for any non-trivial feature or fix that spans files/layers or more than one session. For a small single-agent change use `incremental-implementation`; for a Jira ticket use `jira-work`.
 ---
 
 # Design-Driven Development
 
-Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are defined there. Project values (base branch, check commands, apps, design reference) come from `AGENTS.md` → **Project facts**.
+Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are defined there. Project values (base branch, check commands, apps, design reference) come from `AGENTS.md` → **Project facts**. Shared progress board structure lives in [progress-board.md](../../references/progress-board.md).
 
 ## Roles
 
@@ -14,7 +14,7 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 | **PM** (user's session) | Talks to the user, presents plans and reports in batch RFC format, delegates deep discovery to `interviewer` sidecars, secures upfront "go" gate approval | Git, code, technical plans |
 | **Tech Lead** (`tech-lead`) | Writes the plan, owns `PROGRESS.md`, dispatches and verifies workers, checkpoints and rotates context at boundaries, handles failover | Bulk implementation |
 | **git-sync** | Branching and syncing via `sync-branch` | Product code |
-| **developer** | One ticket brief, thin slices, checks after each slice | Files outside its scope |
+| **developer** | One ticket brief, thin slices, checks after each slice (`incremental-implementation`) | Files outside its scope |
 | **reviewer** | `code-review-and-quality` + `code-simplification` on the ticket diff | New features |
 | **qa** | Acceptance criteria + `verify-ui` against the design reference | Product code |
 
@@ -29,7 +29,7 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 Write in `docs/task-plans/<task>/`:
 
 - `01-understanding.md`: the requirement in your own words, objective, expected behaviour, inputs/outputs, validations, edge cases, acceptance criteria, assumptions. Every screen in scope mapped to its design reference; save `screenshots/proto-<screen>.png`. A screen missing from the design → say so; don't invent it.
-- `02-existing-flow.md`: UI → hooks/API client → route → service → DB; reusable code; impact areas. Use `module-codebase-inventory` for a module-wide change.
+- `02-existing-flow.md`: UI → hooks/API client → route → service → DB; reusable code; impact areas. Use `codebase-map` (Deep Module Inventory) for a module-wide change.
 
 For big tasks, run the code trace and the design walk as two parallel analysis workers, each writing a handoff.
 
@@ -40,7 +40,7 @@ For big tasks, run the code trace and the design walk as two parallel analysis w
 Write `03-implementation-plan.md` (use `planning-and-task-breakdown` for slicing):
 
 1. Solution summary; existing vs. new vs. assumed; open questions.
-2. DB changes (migrations: yes/no; name + approach); API contract (`api-contract.md`, path + request/response shape) **before** any parallel frontend/backend work.
+2. DB changes (migrations: yes/no; name + approach via `migration-numbering`); API contract (`api-contract.md`, path + request/response shape) **before** any parallel frontend/backend work.
 3. Group tickets into structured, sequential **Phases** (e.g. Phase 1: Foundation & Schemas, Phase 2: Domain Services & APIs, Phase 3: Client & UI, Phase 4: Integration). Each ticket completable in one worker session (about one migration plus up to 5 files):
 
 ```markdown
@@ -58,33 +58,31 @@ Order: schema/migrations → services → routes + tests → API client → scre
 
 ## Step 3 · ⛔ Approval gate (Upfront "Go" Gate)
 
-PM presents the Structured Batch Proposal (RFC format with pre-filled sane defaults, phases, screenshots, and risks) and **stops**. No application code until the user approves.
+PM presents the Structured Batch Proposal following the RFC format and Upfront "Go" Gate in `pm` §1 Step 3 and **stops**. No application code until the user approves ("go", "approved", "proceed").
 
-- "go", "approved", "go ahead", "proceed", "implement it" = approval.
-- "analyse this", "plan it", "what would you do" = not approval.
-
-On approval, the Tech Lead writes `PROGRESS.md` (`herdr-protocol` §7). The ticket list is now locked. Approval grants permission for autonomous execution of the approved phase tickets.
+On approval, the Tech Lead writes `PROGRESS.md` (see [progress-board.md](../../references/progress-board.md)). The ticket list is now locked. Approval grants permission for autonomous execution of the approved phase tickets.
 
 ## Step 4 · Ticket loop & Phased Autonomous Execution
 
 Pick the ticket: an `IN-PROGRESS` one (resume at its first unticked box), else the first `TODO` whose dependencies are all `DONE`. Mark it `IN-PROGRESS` before any work. None left in phase → proceed to next phase or Step 5. Only blocked tickets left → report to the PM.
 
 ### Phased Autonomous Execution
+Follow the Hard-Stops list in `pm` §1 Step 3:
 - **No Micro-Interrogations**: Within an approved phase, execution proceeds autonomously without stopping to ask permission between consecutive tickets.
 - **Hard Stops**: Strictly reserved for:
-  1. Upfront Plan Approval ("Go" Gate).
+  1. Upfront Plan Approval ("Go" Gate per `pm` §1 Step 3).
   2. Phase Completion / Milestone review (if explicitly requested by user).
   3. Final Convergence & Ship Gate (Step 5 & 6).
 
 ### Per-Ticket Loop:
-1. **Build:** write `brief-T-xx.md` (the 7 items), spawn `developer` (one per layer for `Both`, in parallel, sharing the API contract). Tick each sub-task as soon as you verify it.
-2. **Review:** spawn `reviewer` on the ticket diff → `review-T-xx.md`. Defects → `amendment-T-xx.md` back to the developer, then review again.
-3. **QA:** spawn `qa` → `qa-T-xx.md` with PASS/FAIL (acceptance criteria, `live-<screen>.png` vs `proto-<screen>.png`, checks). FAIL → `defect-T-xx.md` → developer → review → QA again.
-4. **Close:** mark `DONE`, append the run-log entry with **Notes for next agent** (mandatory), commit locally (`<type>(<scope>): <what>`, ticket ref in footer). Don't push.
-5. **Blocked mid-flight** (missing API, wrong plan, a file differs from expected): the worker writes `blocked-T-xx.md`, the Tech Lead marks `BLOCKED (<why>)`, the PM asks the user. Never adjust scope silently.
+1. **Build:** write `brief-T-xx.md` (the 7 items per `herdr-protocol` §2), spawn `developer` (`incremental-implementation`). Tick each sub-task as soon as verified.
+2. **Review:** spawn `reviewer` on ticket diff (`code-review-and-quality` + `code-simplification`) → `review-T-xx.md`. Defects → `amendment-T-xx.md` back to developer, then review again.
+3. **QA:** spawn `qa` (`verify-ui`) → `qa-T-xx.md` with PASS/FAIL against criteria and screenshots. Defects → developer → review → QA again.
+4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push.
+5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, PM asks user. Never adjust scope silently.
 
 ### Lead Context Rotation at Boundaries:
-At clean phase boundaries or after every 3–4 completed tickets, the Tech Lead checkpoints `PROGRESS.md`, verifies git working tree is committed, and rotates:
+To prevent context degradation (follow `context-engineering`), rotate context at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8:
 ```bash
 agentkit rotate tech-lead --task <task>
 ```
@@ -92,19 +90,20 @@ The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handsh
 
 ## Step 5 · Convergence (gate before any push)
 
-1. Audit every repo/app against the plan: zero pending tickets, migrations applied, routes + validations + permissions done, every UI state (loading, empty, error) done.
-2. Run the full check commands in every app.
-3. Spawn `qa` for end-to-end: real backend (no mocks), every endpoint returns the expected status and shape, data persists, zero console/network errors. Output: `e2e-verification.md` + `live-e2e-<flow>.png`.
-4. Final validation: every worker that ran has a handoff; no unresolved `partial`/`blocked`; every verified finding cites evidence; inferred findings are labelled.
-   - If `docs/codebase-map.md` shows **Needs review**, run the `agent-architect` refresh (Step R), which updates the affected Tier 2 skills and runs `--ack`.
-5. ⛔ PM shows the user design vs. live screenshots and the check results, and waits for **"Approved"**.
+1. Audit every repo/app against the plan: zero pending tickets, migrations applied (`migration-numbering`), routes + validations + permissions done, every UI state done.
+2. Run full check commands in every app.
+3. Spawn `qa` for end-to-end (`verify-ui`): real backend, persist data, zero console/network errors. Output: `e2e-verification.md` + screenshots.
+4. Final validation: all worker handoffs verified; citations backed by evidence.
+   - If `docs/codebase-map.md` shows **Needs review**, run `agent-architect` refresh and `--ack`.
+5. ⛔ PM shows design vs live screenshots and check results, and waits for **"Approved"**.
 
 ## Step 6 · Ship (only after sign-off)
 
-1. `git-sync`: squash or tidy local commits if the team wants; run `sync-branch` (merge the latest base branch, no migration conflicts, checks green).
-2. Ask before pushing. Then `git push -u origin feature/<task>` per repo and open the PR to the base branch.
+Follow `git-workflow-and-versioning` (+ `sync-branch`) to merge base branch and publish:
+1. `git-sync`: tidy local commits; run `sync-branch` (merge latest base branch, no migration conflicts, checks green).
+2. Ask before pushing. Then `git push -u origin feature/<task>` and open PR to base branch.
 3. Set `PROGRESS.md` → `Status: COMPLETE — <date>`.
-4. PM final report: **What was built** · **Files changed** (path — what — why) · **How it works** (UI → API → DB → UI) · **Decisions & trade-offs** · **Checks** (passed/failed/not run) · **Design deviations** · **Remaining work / risks** · PR links.
+4. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
 
 ## Hard rules
 
@@ -112,3 +111,30 @@ The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handsh
 - Never work on a ticket whose dependencies aren't `DONE`; never modify a `DONE` ticket (add a new one).
 - Re-read prior handoffs instead of re-investigating.
 - Keep the team proportionate to the task.
+
+## Common Rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "The user asked for the feature, so I don't need to stop for the Step 3 'go' gate" | Forbidden. Step 3 is a HARD STOP. Present the proposal and stop until explicit user approval ("go", "proceed") is given. |
+| "Herdr daemon had an issue, so I'll just do the developer and QA tickets directly in this session" | Forbidden (Silent Role Substitution). Never assume user wants direct execution; halt and prompt the user to start Herdr. |
+| "The checks probably pass because the changes are small" | Forbidden. AGENTS.md requires check commands to actually run before marking a ticket DONE or committing. |
+| "I can push the branch or wait on workers using `hc wait`" | Enforced by permissions (T-07); a refusal means stop, not work around. |
+
+## Red Flags
+
+- Touching product files or creating tickets before Step 3 plan approval
+- Silently executing worker roles when `hc` commands fail
+- Reporting checks as green without running the project check commands
+- Pushing branch or opening PR before Step 5 convergence and explicit Step 6 user sign-off
+- Working on a ticket whose dependencies are not marked `DONE`
+
+## Verification
+
+Before proceeding through phases or declaring completion, confirm:
+
+- [ ] Step 3 "go" gate was explicitly approved by the user before any code was written
+- [ ] Workers were dispatched via Herdr CLI with active supervision; no silent in-session substitution occurred on `hc` failures
+- [ ] Every ticket's check commands were executed and passed before marking `DONE`
+- [ ] Git commits were made locally; no push or PR was initiated without Step 6 explicit user sign-off
+

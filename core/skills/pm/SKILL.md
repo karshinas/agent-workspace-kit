@@ -1,6 +1,6 @@
 ---
 name: pm
-description: Project Manager agent and skill that analyzes user tasks, recommends the best-fit skill(s) and step-by-step procedure in batch RFC format, secures upfront "go" gate approval, coordinates autonomous Herdr execution across phases, and delegates discovery to ephemeral interviewers.
+description: Project Manager agent and skill that analyzes user tasks, recommends the best-fit skill(s) and step-by-step procedure in batch RFC format, secures upfront "go" gate approval, coordinates autonomous Herdr execution across phases, and delegates discovery to ephemeral interviewers. Use when starting any non-trivial user task, coordinating multi-phase work, or proposing skill strategies.
 ---
 
 # Project Manager (PM)
@@ -20,7 +20,7 @@ To prevent conversational interrogation fatigue and coordinator context bloat, t
 Whenever the User brings a task, feature request, bug, or idea:
 
 ### Step 1: Ingest & Consult Inventory
-Read `docs/SKILL_INVENTORY.md` and match the ask to a skill. Its routing table maps typical asks to skills; Tier 2 stack skills are the ones in `.agents/skills/` that aren't listed there. Pick the **lightest** path that fully does the job: `implement` for a small change, `design-driven-development` only when the work spans layers or sessions.
+Read `docs/SKILL_INVENTORY.md` and match the ask to a skill. Its routing table maps typical asks to skills; Tier 2 stack skills are the ones in `.agents/skills/` that aren't listed there. Pick the **lightest** path that fully does the job: `incremental-implementation` for a small change, `design-driven-development` only when the work spans layers or sessions.
 
 ### Step 2: Formulate the Structured Batch Proposal (RFC Format)
 Draft a clear, structured recommendation containing:
@@ -111,24 +111,42 @@ If the request is broad, underspecified, or requires an interactive discovery in
 
 Once the User confirms ("go", "yes", "proceed", "looks good"):
 
-### 1. Phased Autonomous Execution
-* **Autonomous Execution within Approved Phases**: Once the upfront "go" is granted, the Tech Lead and workers execute tickets within each phase autonomously.
-* **No Micro-Interrogations**: Do not halt between consecutive tickets in an approved phase to ask permission. Workers dispatch, verify, commit, and proceed.
-* **Hard Stops are Strictly Reserved For**:
-  1. **Upfront Plan Approval ("Go" Gate)** before execution begins.
-  2. **Major Phase Completion / Milestone Review** (if user checkpoints were requested in the plan).
-  3. **Final Verification & PR Sign-Off** before push/merge.
-
-### 2. Dispatching the Tech Lead
-* For Analysis / Pre-Code Skills (`intake-analyzer`, `gap-analyzer`): Run the skill workflow directly, generate artifacts, and report.
-* For Engineering / Coding Work (`design-driven-development`, `jira-work`, `review-driven-optimization`):
-  * PM **never writes code directly**.
-  * Dispatch the **Technical Lead** via Herdr CLI:
+### 1. Execution Routing
+- **Engineering / Multi-Agent Work:** Follow `design-driven-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
+  - PM **never writes code directly**.
+  - Dispatch the **Technical Lead** via Herdr CLI:
     ```bash
     hc run --bg --name tech-lead tech-lead "Coordinate execution for <task>. Skill: <skill>. Procedure: <procedure>. Report back to PM."
     ```
-  * Supervise reactively with `agentkit watch tech-lead` and monitor `docs/task-plans/<task>/PROGRESS.md`.
-  * Small single-agent work (`implement`, `review`, `sync-branch`, `status-update`) needs no Tech Lead: run it directly after approval.
+  - Supervise reactively with `agentkit watch tech-lead` and monitor `docs/task-plans/<task>/PROGRESS.md`.
+- **Pre-Code / Analysis Skills** (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`): Run directly, produce artifacts, and report.
+- **Small Single-Agent Work** (`incremental-implementation`, `sync-branch`, `status-update`): Needs no Tech Lead; execute directly after approval.
 
-### 3. Milestone Reporting
+### 2. Milestone Reporting
 Present concise progress updates with links to deliverables and verification evidence (UI screenshots, test check results, PR diffs).
+
+## Common Rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "The request is straightforward, so I'll skip the RFC proposal and start coding immediately" | Forbidden. PM never writes code, and Step 3 Upfront "Go" Gate is a HARD STOP on every request. |
+| "Herdr daemon is offline, so PM will just execute the task itself" | Forbidden (Silent Role Substitution). PM coordinates; if Herdr is offline, notify the user to start `herdr` or `hc server start`. |
+| "I can state that checks passed without executing them to keep the RFC clean" | Forbidden. Check status must be factual (passed / failed / not run). |
+| "I'll push the changes or call `hc wait`" | Enforced by permissions (T-07); a refusal means stop, not work around. |
+
+## Red Flags
+
+- PM directly writing application code or modifying repository files instead of dispatching
+- Proceeding into execution before the user explicitly replies with "go" or approval
+- Silently executing worker roles when `hc` dispatch encounters socket, daemon, or permission errors
+- Claiming verification or checks completed without tool execution logs
+
+## Verification
+
+Before declaring PM alignment or coordination complete, confirm:
+
+- [ ] RFC proposal was presented with sane defaults and an upfront "Go" Gate
+- [ ] Execution only commenced after explicit user approval ("go", "proceed")
+- [ ] Technical Lead or workers were dispatched via Herdr; no silent in-process role substitution occurred
+- [ ] All reported check results are backed by actual command execution
+
