@@ -44,6 +44,10 @@ with tempfile.TemporaryDirectory() as tmp:
         "frontend/src/lib/billing-api.test.tsx": "test('y', () => {})",
         "frontend/src/lib/billing-api.ts": "export const x = 1",
         "frontend/eslint.config.mjs": "export default []",
+        "frontend/src/__mocks__/api.ts": "export const api = {}",
+        "frontend/src/features/member-list/x.ts": "export const a = 1",
+        "frontend/src/features/user-card/x.ts": "export const a = 1",
+        "frontend/src/features/order-form/x.ts": "export const a = 1",
         ".prettierrc": "{}",
         "backend/worker/pyproject.toml": "[project]\nname = 'worker'\n[tool.ruff]\nline-length = 100\n",
         "backend/worker/tests/test_jobs.py": "def test_a(): pass",
@@ -81,7 +85,12 @@ with tempfile.TemporaryDirectory() as tmp:
     conv = m["conventions"]
     assert conv["repos"] == {} and "backend" not in conv["apps"], conv
     fe = conv["apps"]["frontend"]
-    assert fe["naming"] == {"files": {".ts": "kebab-case"}}, fe["naming"]  # .tsx has 2 samples: omitted
+    assert fe["naming"] == {"files": {".ts": "kebab-case"}, "dirs": "kebab-case"}, fe["naming"]  # .tsx has 2 samples: omitted
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("map_workspace", MAPPER)
+    mw = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mw)
+    assert mw.case_of("APIClient") == "PascalCase" and mw.case_of("URLParser") == "PascalCase" and mw.case_of("ID") == "mixed"
     assert fe["tests"] == {"suffix": ".test", "layout": "colocated", "example": "frontend/src/lib/billing-api.test.tsx"}, fe["tests"]
     assert fe["lint"] == {"eslint": "frontend/eslint.config.mjs", "prettier": ".prettierrc"}, fe["lint"]
     wk = conv["apps"]["backend/worker"]

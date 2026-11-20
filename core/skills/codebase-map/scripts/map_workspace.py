@@ -164,7 +164,7 @@ def tokens(segment: str) -> list[str]:
 
 
 CASES = (("kebab-case", r"[a-z0-9]+(-[a-z0-9]+)+"), ("snake_case", r"[a-z0-9]+(_[a-z0-9]+)+"),
-         ("camelCase", r"[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*"), ("PascalCase", r"[A-Z][a-z0-9]+[A-Za-z0-9]*"))
+         ("camelCase", r"[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*"), ("PascalCase", r"[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*"))
 
 
 def case_of(stem: str) -> str | None:
@@ -190,18 +190,18 @@ def app_conventions(root: Path, d: str, app_files: list[str], by_dir: dict) -> d
         if ext in SOURCE_EXT and (c := case_of(Path(i).name.split(".")[0])):
             stems[ext].append(c)
     files = {e: c for e, ls in sorted(stems.items()) if (c := dominant(ls, 3))}
-    dir_set = {p for _, i in inners for p in i.split("/")[:-1] if p not in SKIP_DIRS}
+    dir_set = {p for _, i in inners for p in i.split("/")[:-1] if p not in SKIP_DIRS and not p.startswith("_")}
     dirs = dominant([c for p in sorted(dir_set) if (c := case_of(p))], 3)
     naming = {"files": files, **({"dirs": dirs} if dirs else {})}
 
-    tests = sorted((f, i) for f, i in inners if Path(i).suffix in SOURCE_EXT and (TEST_RE.search(i) or PY_GO_TEST_RE.search(i)))
+    tests = sorted((f, i) for f, i in inners if Path(i).suffix in SOURCE_EXT and (TEST_RE.search(i) or PY_GO_TEST_RE.search(i))
+                                           and not re.search(r"(^|/)(fixtures?|__mocks__|test-support)/", i))
     if tests:
         def suffix(i):
             n = Path(i).name
             return (".test" if ".test." in n else ".spec" if ".spec." in n else "test_*" if n.startswith("test_")
                     else "*_test" if re.search(r"_test\.\w+$", n) else None)
-        sfx = [x for _, i in tests if (x := suffix(i))]
-        tests = {"suffix": dominant(sfx) or "mixed",
+        tests = {"suffix": dominant([suffix(i) or "mixed" for _, i in tests]),
                  "layout": dominant(["tests-dir" if TEST_DIRS & set(i.split("/")[:-1]) else "colocated" for _, i in tests]),
                  "example": tests[0][0]}
     else:
@@ -214,7 +214,7 @@ def app_conventions(root: Path, d: str, app_files: list[str], by_dir: dict) -> d
     for dd in chain:  # nearest dir wins; config file beats manifest key within a dir
         names = by_dir.get(dd, [])
         for tool, pats in LINT_FILES.items():
-            hit = next((n for n in names if any(fnmatch.fnmatch(n, p) for p in pats)), None)
+            hit = next((n for n in names if any(fnmatch.fnmatchcase(n, p) for p in pats)), None)
             if hit and tool not in lint:
                 lint[tool] = hit if dd == "." else f"{dd}/{hit}"
         for man, found in (("package.json", lambda t: [k for k, v in (("prettier", "prettier"), ("eslint", "eslintConfig")) if v in json_or_empty(t)]),
