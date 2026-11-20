@@ -4,14 +4,14 @@
   ".": {
    "commands": {},
    "entries": [],
-   "files": 136,
+   "files": 191,
    "kind": "library",
    "layout": {
     "./": 9,
-    "core/": 89,
-    "docs/": 6,
+    "core/": 96,
+    "docs/": 51,
     "evals/": 20,
-    "scripts/": 12
+    "scripts/": 15
    },
    "name": "agent-workspace-kit",
    "package": "agent-workspace-kit",
@@ -33,7 +33,7 @@
      }
     },
     "tests": {
-     "example": "scripts/test_behavioural_evals.py",
+     "example": "scripts/test_autofill.py",
      "layout": "colocated",
      "suffix": "test_*"
     }
@@ -61,11 +61,11 @@
  "folders": {
   "core": {
    "apps": [],
-   "files": 89
+   "files": 96
   },
   "docs": {
    "apps": [],
-   "files": 6
+   "files": 51
   },
   "evals": {
    "apps": [],
@@ -73,7 +73,7 @@
   },
   "scripts": {
    "apps": [],
-   "files": 12
+   "files": 15
   }
  },
  "loose_files": 0,
