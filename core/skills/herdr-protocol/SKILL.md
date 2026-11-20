@@ -125,3 +125,29 @@ Done: … · Checks: lint ✓ typecheck ✓ test ✓ · Notes for next agent: �
 - Only the coordinator (Tech Lead / Lead) edits it. Tick each box **as soon as it's verified**, never in a batch at the end.
 - Once approved, the ticket list is locked: only statuses, ticks and run-log entries change. A scope change goes back to the user.
 - Statuses: `TODO`, `IN-PROGRESS`, `BLOCKED (<why>)`, `DONE`, `SKIPPED` (deferred placeholders).
+
+## 8. Lead Context Checkpointing & Rotation
+
+As the Technical Lead supervises multi-ticket execution across phases, accumulated tool outputs, worker transcripts, and status checks inevitably bloat the coordinator's context window. To maintain peak reasoning quality and prevent memory saturation without losing state, the Lead rotates its context at clean execution boundaries.
+
+### When to Rotate (Threshold Triggers)
+- **Phase Boundaries**: After all tickets in an execution phase (e.g. Phase 1) are complete and verified.
+- **Cadence Threshold**: After completing and verifying **every 3–4 tickets**, even within a large phase.
+- **NEVER Rotate Mid-Flight**: Never rotate while a child worker is actively editing code, running checks, or executing a ticket. Wait until the active ticket is marked `DONE`, its handoff verified, and the working tree is committed or cleanly stashed.
+
+### The Checkpoint Procedure
+Before rotation, the current Lead MUST:
+1. Ensure the active ticket's checkboxes in `docs/task-plans/<task>/PROGRESS.md` are all ticked (`[x]`).
+2. Mark the ticket status as `DONE` and flush the run-log entry with mandatory **Notes for next agent**.
+3. Verify git status is committed or clean: no uncommitted code edits from finished tickets.
+4. Notify the PM or trigger rotation via `agentkit rotate`:
+   ```bash
+   agentkit rotate <lead-worker-name> --task <task>
+   ```
+
+### Hard-Halt Fail-Safe
+If a cold resume fails (e.g., corrupted plan file, unresolvable syntax error in `PROGRESS.md`, or failure of the newly spawned Lead terminal to start):
+1. **Never Silently Loop**: The system must NOT repeatedly retry or restart in a loop.
+2. **Terminal Preservation**: The failed terminal is preserved intact (never killed or erased) for inspection.
+3. **Hard Alert to PM**: An immediate notification is sent to the PM terminal (`hc send pm "HARD-HALT: <reason>"`) and printed to stderr. Human or PM intervention is required before proceeding.
+

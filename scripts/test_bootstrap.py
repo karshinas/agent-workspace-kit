@@ -45,8 +45,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert sorted(x.name for x in (proj / ".claude" / "skills").iterdir()) == sorted(x.name for x in (proj / ".agents" / "skills").iterdir())
     assert not list(proj.rglob("__pycache__")), "no pycache copied"
     assert (home / ".config" / "herdr-core" / "templates" / "pm.md").exists(), "herdr templates"
+    assert (home / ".config" / "herdr-core" / "templates" / "interviewer.md").exists(), "interviewer template"
     pm_template = (home / ".config" / "herdr-core" / "templates" / "pm.md").read_text()
     assert "command: " in pm_template and not pm_template.startswith("command: None"), "herdr template command dynamically resolved"
+    interviewer_template = (home / ".config" / "herdr-core" / "templates" / "interviewer.md").read_text()
+    assert "command: " in interviewer_template and not interviewer_template.startswith("command: None"), "interviewer template command dynamically resolved"
     assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
     assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
     assert "| `./` | frontend | nextjs |" in agents_md, "Ownership from the map"
@@ -56,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Bash(hc *)" in (proj / ".claude" / "settings.json").read_text(), "claude settings allow hc"
 
     # Test Custom Role-by-Role (--configure with option 6)
-    configure_input = "6\n3\n1\n" + "\n" * 12
+    configure_input = "6\n3\n1\n" + "\n" * 20
     configured_out = run(proj, home, "--configure", input_text=configure_input)
     configured_roles = json.loads((proj / ".agents" / "roles.json").read_text())
     assert configured_roles["roles"]["pm"]["chain"][0] == {
@@ -95,6 +98,21 @@ with tempfile.TemporaryDirectory() as tmp:
     ], capture_output=True, text=True, check=True).stdout
     assert "Starting active supervision of worker 'dev-T01'" in watch_out
     assert "[DRY-RUN] Worker inspection verified successfully" in watch_out
+
+    # Test Rotate subcommand via bootstrap.py
+    rotate_out = subprocess.run([
+        sys.executable, str(BOOTSTRAP), "rotate", "tech-lead", "--target", str(proj), "--dry-run", "--force"
+    ], capture_output=True, text=True, check=True).stdout
+    assert "Initiating context rotation for worker 'tech-lead' (Role: tech-lead)" in rotate_out
+    assert "[DRY-RUN] Context rotation simulation" in rotate_out
+    assert "Hard-Halt Fail-Safe       : Armed" in rotate_out
+
+    # Test Doctor subcommand via bootstrap.py
+    doctor_out = subprocess.run([
+        sys.executable, str(BOOTSTRAP), "doctor"
+    ], capture_output=True, text=True, check=True).stdout
+    assert "Environment Doctor" in doctor_out
+    assert "Rotation Tooling (rotate) ........ Ready (rotate_worker.py)" in doctor_out
 
     api = tmp / "api"  # backend-only, not a git repo
     (api / "src" / "routes").mkdir(parents=True)
