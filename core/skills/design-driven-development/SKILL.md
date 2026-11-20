@@ -24,13 +24,13 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 > If you are the interactive session receiving `/design-driven-development`:
 > - **YOUR ROLE IS PM ONLY.**
 > - **STRICTLY FORBIDDEN**: You MUST NOT perform codebase exploration, write `01-understanding.md`, `02-existing-flow.md`, or `03-implementation-plan.md`, or write/edit code in this session. Never collapse into single-agent execution.
-> - **MANDATORY FIRST ACTION**: Immediately spawn the Tech Lead in a dedicated Herdr terminal with task-scoped naming:
+> - **MANDATORY FIRST ACTION**: Immediately start the task supervisor in a dedicated Herdr terminal; it spawns the Tech Lead as its child:
 >   ```bash
->   hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow, and 03-implementation-plan in docs/task-plans/<task>/, and report back to PM."
+>   hc run --bg --name sup-<alias> --label task=<task> --label role=supervisor --cwd <repo> agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow and 03-implementation-plan in docs/task-plans/<task>/, then send NEEDS_USER: plan ready for Go."
 >   ```
-> - **MANDATORY SUPERVISION**: Actively supervise via `agentkit watch lead-<task>`. Wait for the Tech Lead to complete the plan and present it to you before presenting the upfront "Go" gate to the user.
+> - **MANDATORY SUPERVISION**: The PM starts the supervisor `sup-<alias>` (`agentkit supervise`), which spawns `lead-<alias>`. The PM never runs a blocking watch: it answers status questions from `PROGRESS.md` and `supervisor.log`, and receives only `NEEDS_USER` and `HARD-HALT` lines, plus one `COMPLETE` line when the supervisor exits. Present the upfront "Go" gate to the user when the Lead's plan arrives as `NEEDS_USER`.
 
-1. PM asks for a task slug (`move-in-requests`) and spawns the Tech Lead.
+1. PM asks for a task slug (`move-in-requests`) and starts the supervisor, which spawns the Tech Lead.
 2. **Resuming?** If `docs/task-plans/<task>/PROGRESS.md` exists → run the resume handshake (`herdr-protocol` §6) and jump to Step 4.
 3. Tech Lead spawns `git-sync` to create `feature/<task>` from the base branch (`sync-branch`, which stashes dirty work first, or provisions an isolated Git Worktree `.worktrees/<task>` if other tasks are concurrently active), and record branch + SHA + stash ref in `00-snapshot.md`. All findings refer to this snapshot; if the branch moves during analysis, note which findings may be stale.
 
@@ -43,7 +43,7 @@ Write in `docs/task-plans/<task>/`:
 
 For big tasks, run the code trace and the design walk as two parallel analysis workers, each writing a handoff.
 
-**Ambiguity or missing capability** → Tech Lead reports it to the PM → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "..."`) or asks ONE targeted question if minor. Do not assume.
+**Ambiguity or missing capability** → Tech Lead sends `NEEDS_USER:` to its parent (forwarded to the PM) → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "..."`) or asks ONE targeted question if minor. Do not assume.
 
 ## Step 2 · Plan as tickets & execution phases
 
@@ -74,7 +74,7 @@ On approval, the Tech Lead writes `PROGRESS.md` (see [progress-board.md](../../r
 
 ## Step 4 · Ticket loop & Phased Autonomous Execution
 
-Pick the ticket: an `IN-PROGRESS` one (resume at its first unticked box), else the first `TODO` whose dependencies are all `DONE`. Mark it `IN-PROGRESS` before any work. None left in phase → proceed to next phase or Step 5. Only blocked tickets left → report to the PM.
+Pick the ticket: an `IN-PROGRESS` one (resume at its first unticked box), else the first `TODO` whose dependencies are all `DONE`. Mark it `IN-PROGRESS` before any work. None left in phase → proceed to next phase or Step 5. Only blocked tickets left → sends `NEEDS_USER:` to its parent (forwarded to the PM).
 
 ### Phased Autonomous Execution
 Follow the Hard-Stops list in `pm` §1 Step 3:
@@ -85,7 +85,7 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
   3. Final Convergence & Ship Gate (Step 5 & 6).
 
 ### Per-Ticket Loop:
-1. **Build:** write `brief-T-xx.md` (the 7 items per `herdr-protocol` §2), spawn `developer` (`incremental-implementation`) with task-scoped name:
+1. **Build:** first re-read `docs/task-plans/<task>/clarifications.md` and fold new `USER_STEERING` items into the brief. Write `brief-T-xx.md` (the 7 items per `herdr-protocol` §2), spawn `developer` (`incremental-implementation`) with task-scoped name:
    `hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer "..."`
    Tick each sub-task as soon as verified.
 2. **Review:** spawn `reviewer` on ticket diff (`code-review-and-quality` + `code-simplification`):
@@ -95,13 +95,10 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
    `hc run --bg --name qa-<task>-Txx --label task=<task> --label role=qa qa "..."`
    with PASS/FAIL against criteria and screenshots. Defects → developer → review → QA again.
 4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push.
-5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, PM asks user. Never adjust scope silently.
+5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, sends `NEEDS_USER:` to its parent (forwarded to the PM), PM asks user. Never adjust scope silently.
 
 ### Lead Context Rotation at Boundaries:
-To prevent context degradation (follow `context-engineering`), rotate context at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8:
-```bash
-agentkit rotate lead-<task> --task <task>
-```
+To prevent context degradation (follow `context-engineering`), checkpoint at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8: tick PROGRESS.md, flush the run log, commit, send `ROTATE: <reason>` to your parent, end your turn. The supervisor rotates you when you and your workers are idle; never run `agentkit rotate` yourself.
 The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handshake with hard-halt safety.
 
 ## Step 5 · Convergence (gate before any push)
