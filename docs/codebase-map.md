@@ -11,11 +11,16 @@
 
 ## Top-level folders
 
-`core/` 89 · `docs/` 7 · `evals/` 20 · `scripts/` 12
+`core/` 96 · `docs/` 51 · `evals/` 20 · `scripts/` 15
 
 ## Layout (where things live)
 
-- **`.`** (library): `./` 9, `core/` 89, `docs/` 7, `evals/` 20, `scripts/` 12
+- **`.`** (library): `./` 9, `core/` 96, `docs/` 51, `evals/` 20, `scripts/` 15
+
+## Conventions
+
+- **`.`**: files `.py` snake_case · dirs kebab-case · tests test_* colocated (`test_autofill.py`)
+- repo **`.`**: commits conventional (chore, docs, feat, fix, refactor, test) · commitlint none · hooks none
 
 ## Modules (0)
 
