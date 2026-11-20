@@ -4,14 +4,14 @@
   ".": {
    "commands": {},
    "entries": [],
-   "files": 134,
+   "files": 189,
    "kind": "library",
    "layout": {
     "./": 9,
-    "core/": 89,
-    "docs/": 4,
+    "core/": 96,
+    "docs/": 49,
     "evals/": 20,
-    "scripts/": 12
+    "scripts/": 15
    },
    "name": "agent-workspace-kit",
    "package": "agent-workspace-kit",
@@ -26,11 +26,11 @@
  "folders": {
   "core": {
    "apps": [],
-   "files": 89
+   "files": 96
   },
   "docs": {
    "apps": [],
-   "files": 4
+   "files": 49
   },
   "evals": {
    "apps": [],
@@ -38,7 +38,7 @@
   },
   "scripts": {
    "apps": [],
-   "files": 12
+   "files": 15
   }
  },
  "loose_files": 0,
