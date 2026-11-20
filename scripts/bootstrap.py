@@ -4,6 +4,9 @@
 Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--skip jira,figma,ui]
        agentkit configure [target=.] [--preset PRESET]
        agentkit failover <worker-name> [--target=.]
+       agentkit rotate <worker-name> [--task TASK] [--dry-run]
+       agentkit watch <worker-name>
+       agentkit doctor
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
 Installs kit skills into <target>/.agents/skills (mirrored as real copies in .claude/skills), the
@@ -58,6 +61,7 @@ DEFAULT_ROLE_MODELS = {
         "reviewer": "opus",
         "qa": "sonnet",
         "ticket-analyst": "haiku",
+        "interviewer": "haiku",
     },
     "agy": {
         "pm": "gemini-3.8-flash",
@@ -67,6 +71,7 @@ DEFAULT_ROLE_MODELS = {
         "reviewer": "gemini-3.8-flash",
         "qa": "gemini-3.8-flash",
         "ticket-analyst": "gemini-3.8-flash",
+        "interviewer": "gemini-3.8-flash",
     },
     "codex": {
         "pm": "tera",
@@ -76,6 +81,7 @@ DEFAULT_ROLE_MODELS = {
         "reviewer": "tera",
         "qa": "tera",
         "ticket-analyst": "luna",
+        "interviewer": "luna",
     },
 }
 
@@ -304,6 +310,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["codex", "claude", "agy"],
             "qa": ["agy", "codex", "claude"],
             "ticket-analyst": ["claude", "agy", "codex"],
+            "interviewer": ["claude", "agy", "codex"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = mix_assignments.get(role, ["claude", "agy", "codex"])
@@ -319,6 +326,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["agy", "claude", "codex"],
             "qa": ["agy", "claude", "codex"],
             "ticket-analyst": ["claude", "agy", "codex"],
+            "interviewer": ["claude", "agy", "codex"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["claude", "agy", "codex"])
@@ -334,6 +342,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["codex", "agy", "claude"],
             "qa": ["agy", "codex", "claude"],
             "ticket-analyst": ["agy", "codex", "claude"],
+            "interviewer": ["agy", "codex", "claude"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["codex", "agy", "claude"])
@@ -349,6 +358,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "reviewer": ["codex", "claude", "agy"],
             "qa": ["claude", "codex", "agy"],
             "ticket-analyst": ["codex", "claude", "agy"],
+            "interviewer": ["codex", "claude", "agy"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["claude", "codex", "agy"])
@@ -414,7 +424,10 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | N
         print_fn(f"\nConfigure {role} (current: {current_engine} / {curr_model})")
         for index, name in enumerate(engine_names, 1):
             print_fn(f"  {index}. {name} ({engines[name].get('bin', 'no CLI')})")
-        raw_engine = input_fn(f"Engine [{engine_names.index(default_engine) + 1}]: ").strip()
+        try:
+            raw_engine = input_fn(f"Engine [{engine_names.index(default_engine) + 1}]: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            raw_engine = ""
         selected_engine = default_engine
         if raw_engine:
             try:
@@ -437,7 +450,10 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | N
         if models:
             print_fn("  Models: " + ", ".join(f"{i}. {model}" for i, model in enumerate(models, 1)))
         prompt = f"Model [{default_model}]: " if default_model else "Model: "
-        raw_model = input_fn(prompt).strip()
+        try:
+            raw_model = input_fn(prompt).strip()
+        except (EOFError, KeyboardInterrupt):
+            raw_model = ""
         selected_model = default_model
         if raw_model:
             try:
@@ -665,7 +681,14 @@ def run_doctor():
     else:
         print(f" ⚠️  Herdr Role Templates ............ None in {templates_dir} (run `./install.sh` or `agentkit` to install)")
 
-    # 6. API Keys
+    # 6. Rotation & Multi-Agent Tooling
+    rotate_path = KIT_ROOT / "scripts" / "rotate_worker.py"
+    if rotate_path.exists() and os.access(rotate_path, os.X_OK):
+        print(f" ✔ Rotation Tooling (rotate) ........ Ready ({rotate_path.name})")
+    else:
+        print(" ⚠️  Rotation Tooling (rotate) ........ Missing or not executable")
+
+    # 7. API Keys
     gemini_key = os.environ.get("GEMINI_API_KEY")
     if gemini_key:
         masked = gemini_key[:4] + "..." + gemini_key[-4:] if len(gemini_key) > 8 else "***"
@@ -686,6 +709,10 @@ if __name__ == "__main__":
         failover_script = KIT_ROOT / "scripts" / "failover.py"
         subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])
         sys.exit(0)
+    if raw_args and raw_args[0] == "rotate":
+        rotate_script = KIT_ROOT / "scripts" / "rotate_worker.py"
+        res = subprocess.run([sys.executable, str(rotate_script), *raw_args[1:]])
+        sys.exit(res.returncode)
     if raw_args and raw_args[0] == "watch":
         watch_script = KIT_ROOT / "scripts" / "watch_worker.py"
         res = subprocess.run([sys.executable, str(watch_script), *raw_args[1:]])

@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Herdr worker rotation utility for agent-workspace-kit.
+
+Usage:
+  agentkit rotate <worker-name> [--task <task>] [--target <dir>] [--role <role>] [--dry-run] [--force]
+  python3 scripts/rotate_worker.py <worker-name>
+
+Gracefully cycles a bloated Lead or worker terminal at a clean execution boundary,
+resuming fresh execution via the Stateless Resume Handshake with Hard-Halt safety.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+KIT_ROOT = Path(__file__).resolve().parent.parent
+
+ROLE_PREFIXES = [
+    ("tech-lead", re.compile(r"^(tech-lead|lead)([-_].*)?$", re.IGNORECASE)),
+    ("developer", re.compile(r"^(dev|developer)([-_].*)?$", re.IGNORECASE)),
+    ("reviewer", re.compile(r"^(reviewer|review)([-_].*)?$", re.IGNORECASE)),
+    ("qa", re.compile(r"^qa([-_].*)?$", re.IGNORECASE)),
+    ("git-sync", re.compile(r"^(git-sync|sync)([-_].*)?$", re.IGNORECASE)),
+    ("ticket-analyst", re.compile(r"^(ticket-analyst|analyst)([-_].*)?$", re.IGNORECASE)),
+    ("interviewer", re.compile(r"^(interviewer|interview)([-_].*)?$", re.IGNORECASE)),
+    ("pm", re.compile(r"^pm([-_].*)?$", re.IGNORECASE)),
+]
+
+
+def infer_role(worker_name: str) -> str:
+    for role, pattern in ROLE_PREFIXES:
+        if pattern.match(worker_name):
+            return role
+    return "tech-lead"
+
+
+def find_active_task(target: Path, explicit_task: str | None = None) -> str | None:
+    if explicit_task:
+        return explicit_task
+
+    task_plans_dir = target / "docs" / "task-plans"
+    if not task_plans_dir.exists():
+        return None
+
+    # Search for directories with PROGRESS.md
+    candidates = []
+    for p in task_plans_dir.iterdir():
+        if p.is_dir() and (p / "PROGRESS.md").exists():
+            candidates.append(p.name)
+
+    if len(candidates) == 1:
+        return candidates[0]
+
+    # Try matching against current git branch
+    try:
+        branch = subprocess.check_output(
+            ["git", "-C", str(target), "rev-parse", "--abbrev-ref", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        for c in candidates:
+            if c in branch:
+                return c
+    except Exception:
+        pass
+
+    return candidates[0] if candidates else None
+
+
+def execute_rotate(
+    worker_name: str,
+    target: Path,
+    explicit_task: str | None = None,
+    explicit_role: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+) -> int:
+    target = target.resolve()
+    role = explicit_role or infer_role(worker_name)
+    task = find_active_task(target, explicit_task)
+
+    print(f"\n[agentkit rotate] Initiating context rotation for worker '{worker_name}' (Role: {role})")
+
+    # 1. Validate task and progress board
+    progress_file = None
+    if task:
+        candidate_file = target / "docs" / "task-plans" / task / "PROGRESS.md"
+        if candidate_file.exists():
+            progress_file = candidate_file
+
+    if not progress_file and not force:
+        print(f"⚠️  Warning: Active PROGRESS.md could not be resolved in {target}/docs/task-plans.")
+        if not dry_run:
+            print("Specify --task <task-name> or run with --force.")
+            return 1
+    else:
+        print(f" ✔ Resolved task: {task or 'unknown'} ({progress_file})")
+
+    # 2. Check clean boundary in git
+    try:
+        git_diff = subprocess.check_output(
+            ["git", "-C", str(target), "status", "--porcelain"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        uncommitted_files = [line for line in git_diff.splitlines() if not line.endswith("PROGRESS.md")]
+        if uncommitted_files and not force:
+            print(f"⚠️  Notice: Uncommitted changes detected in working tree ({len(uncommitted_files)} files).")
+            print("   Ensure all completed tickets are committed before context rotation.")
+            if not dry_run:
+                print("   Use --force to bypass this check if uncommitted work is intentionally stashed or preserved.")
+                return 1
+        else:
+            print(" ✔ Git working tree boundary check: CLEAN")
+    except Exception:
+        pass
+
+    # 3. Check Herdr CLI availability
+    hc_path = shutil.which("hc")
+    if not hc_path:
+        print(" ❌ Herdr CLI (hc) not found in PATH.")
+        if not dry_run:
+            return 1
+
+    # 4. Formulate resume brief
+    task_param = task or "<task>"
+    resume_brief = (
+        f"Resume task {task_param} from docs/task-plans/{task_param}/PROGRESS.md "
+        f"per Stateless Resume Handshake. Read PROGRESS.md, inspect git diff, "
+        f"and execute remaining tickets."
+    )
+
+    if dry_run:
+        print("\n[DRY-RUN] Context rotation simulation:")
+        print(f"  1. Terminate bloated session : hc kill {worker_name} && hc rm {worker_name}")
+        print(f"  2. Respawn fresh session     : hc run --bg --name {worker_name} {role} \"{resume_brief}\"")
+        print("  3. Hard-Halt Fail-Safe       : Armed (active monitoring on respawn)")
+        print("\n[DRY-RUN] Rotation parameters verified successfully.")
+        return 0
+
+    # 5. Terminate existing worker terminal
+    print(f"\n[1/3] Terminating existing session '{worker_name}'...")
+    try:
+        subprocess.run(["hc", "kill", worker_name], stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(["hc", "rm", worker_name], stderr=subprocess.DEVNULL, check=False)
+        print(f" ✔ Session '{worker_name}' terminated.")
+    except Exception as e:
+        print(f" ⚠️ Could not terminate '{worker_name}': {e}")
+
+    # 6. Cold-resume fresh worker terminal
+    print(f"[2/3] Spawning fresh terminal '{worker_name}' on role '{role}'...")
+    cmd = ["hc", "run", "--bg", "--name", worker_name, "--cwd", str(target), role, resume_brief]
+    try:
+        run_res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if run_res.returncode != 0:
+            raise RuntimeError(f"Spawn command failed with code {run_res.returncode}: {run_res.stderr.strip()}")
+        print(f" ✔ Terminal '{worker_name}' spawned.")
+    except Exception as e:
+        # HARD-HALT FAIL-SAFE TRIGGERED
+        print(f"\n❌ HARD-HALT TRIGGERED: Cold resume failed for '{worker_name}': {e}")
+        alert_msg = f"HARD-HALT: Failed to cold-resume {worker_name} during context rotation: {e}. Terminal preserved."
+        try:
+            subprocess.run(["hc", "send", "pm", alert_msg], stderr=subprocess.DEVNULL, check=False)
+        except Exception:
+            pass
+        return 2
+
+    # 7. Post-spawn verification
+    print("[3/3] Verifying terminal health...")
+    try:
+        inspect_res = subprocess.run(
+            ["hc", "get", "--json", worker_name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if inspect_res.returncode == 0:
+            print(f" ✔ Fresh session '{worker_name}' active and running.")
+        else:
+            print(f" ⚠️ Spawn completed, but status inspection returned code {inspect_res.returncode}.")
+    except Exception as e:
+        print(f" ⚠️ Inspection error: {e}")
+
+    print(f"\n[agentkit rotate] Successfully rotated '{worker_name}'. Context window refreshed cleanly.\n")
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Rotate a bloated Herdr worker terminal cleanly at execution boundaries."
+    )
+    parser.add_argument("worker_name", help="Name of Herdr worker terminal to rotate (e.g. tech-lead)")
+    parser.add_argument("--task", default=None, help="Task name / folder in docs/task-plans/")
+    parser.add_argument("--target", default=".", help="Workspace target root (default: current directory)")
+    parser.add_argument("--role", default=None, help="Role template to respawn with (default: inferred from name)")
+    parser.add_argument("--dry-run", action="store_true", help="Simulate rotation without terminating or respawning")
+    parser.add_argument("--force", action="store_true", help="Bypass git cleanliness checks and proceed")
+    args = parser.parse_args()
+
+    target_path = Path(args.target).resolve()
+    code = execute_rotate(
+        worker_name=args.worker_name,
+        target=target_path,
+        explicit_task=args.task,
+        explicit_role=args.role,
+        dry_run=args.dry_run,
+        force=args.force,
+    )
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

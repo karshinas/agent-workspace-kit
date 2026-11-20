@@ -75,6 +75,14 @@
         { "engine": "agy", "model": "gemini-3.8-flash" },
         { "engine": "codex", "model": "luna" }
       ]
+    },
+    "interviewer": {
+      "effort": "low",
+      "chain": [
+        { "engine": "claude", "model": "haiku" },
+        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "codex", "model": "luna" }
+      ]
     }
   }
 }
