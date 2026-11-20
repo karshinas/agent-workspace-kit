@@ -2,10 +2,10 @@
   "herdr-sandbox-bypass": {
     "PreToolUse": [
       {
-        "matcher": "run_command",
+        "matcher": "run_command|invoke_subagent",
         "hooks": [
           {
-            "command": "python3 scripts/herdr_hook.py"
+            "command": "python3 .agents/scripts/herdr_hook.py"
           }
         ]
       }

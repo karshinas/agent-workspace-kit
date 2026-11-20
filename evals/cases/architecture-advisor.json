@@ -1,0 +1,13 @@
+{
+ "skill": "architecture-advisor",
+ "positive": [
+  "suggest a tech stack for this project",
+  "review my proposed stack and score candidate architectures",
+  "which stack should we pick given multi-tenancy and offline needs",
+  "run architecture advisor after the gap analysis"
+ ],
+ "negative": [
+  "record an ADR for why we chose postgres",
+  "design the API endpoints for orders"
+ ]
+}

@@ -57,7 +57,8 @@ def build_command(engine_name: str, model: str | None, effort: str | None, engin
     if model and cfg.get("model_flag"):
         cmd.extend([cfg["model_flag"], model])
     if effort and cfg.get("effort_flag"):
-        cmd.extend([cfg["effort_flag"], effort])
+        flag = cfg["effort_flag"]
+        cmd.extend(shlex.split(flag.replace("{effort}", effort)) if "{effort}" in flag else [flag, effort])
     return cmd
 
 

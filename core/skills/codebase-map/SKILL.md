@@ -1,6 +1,6 @@
 ---
 name: codebase-map
-description: The workspace map every agent reads before searching code. docs/codebase-map.md (apps, layout, modules, UI → API → DB links), .json (full index) and .html (Mermaid diagrams for people), written by a deterministic standard-library scanner and kept fresh by git hooks. Use to find a module's files (pages, components, API clients, backend routes, schemas) without grepping, to give workers code pointers, to check map staleness, or after "map the codebase", "where is X", "refresh the map".
+description: The workspace map every agent reads before searching code. docs/codebase-map.md (apps, layout, modules, UI → API → DB links), .json (full index) and .html (Mermaid diagrams for people), written by a deterministic standard-library scanner and kept fresh by git hooks. Use when finding a module's files (pages, components, API clients, backend routes, schemas) without grepping, giving workers code pointers, checking map staleness, or after "map the codebase", "where is X", "refresh the map".
 ---
 
 # Codebase Map
@@ -29,6 +29,16 @@ The scanner does the facts (deterministic, no timestamps, so commits only change
 | Refresh by hand | `MAP` |
 | Install the refresh hooks (each teammate, once per clone) | `MAP --install-hooks` |
 | Mark "Needs review" handled | `MAP --ack` |
+
+### Deep Module Inventory (`--module` + import tracing)
+
+When planning changes to an existing module, auditing a module, or tracing UI → API → DB for a bug:
+1. Run `MAP --module <module>` to get the seed list of files by layer.
+2. Follow imports from each page down: components → children (modals, forms, tables) → hooks → API client → backend route → service → DB schema/tables.
+3. Write `docs/reviews/<module>/00-inventory.md` (or show in chat):
+   - Table: `Layer | File | Lines | Used by / calls | Notes`
+   - Highlights: file counts per layer, files >300 lines, and endpoints with no backend match (likely mocks or gaps).
+
 
 What it covers: every git repo up to 3 levels deep (tracked and untracked but not ignored files, i.e. the current code), plus loose folders. An app is any dir with `package.json`, `pyproject.toml`, `requirements.txt` or `go.mod`. Its kind (frontend, backend, library, workspace) comes from the dependencies. JS/TS, Python (FastAPI, Flask, Django) and Go routes are detected.
 

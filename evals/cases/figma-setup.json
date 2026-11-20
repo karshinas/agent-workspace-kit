@@ -1,0 +1,12 @@
+{
+ "skill": "figma-setup",
+ "positive": [
+  "connect figma to claude code",
+  "set up my figma personal access token",
+  "the figma connection is missing, help me configure it"
+ ],
+ "negative": [
+  "implement this figma frame as a component",
+  "generate a diagram in figjam"
+ ]
+}

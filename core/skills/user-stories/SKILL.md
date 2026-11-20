@@ -1,54 +1,72 @@
 ---
 name: user-stories
-description: Creates user stories from a feature the user describes (plain words, a pasted requirement, or a Figma frame). Reads the project docs for the rules, splits the feature into one-function stories in the house format (Description, Business Requirement, Fields, Expected Behaviour, Out of scope, Design, Source), shows them for approval, then adds them to the role's story generator in docs/stories and regenerates the markdown and the Jira CSV. Use for "/user-stories <feature>", "create user stories for …", "write stories for the … feature".
+description: Drafts user stories in the house format (from feature description, requirements, or Figma) and creates tickets in docs/stories or directly in Jira. Use for "/user-stories <feature>", "write stories for …", "create jira ticket", "push stories to jira", "/jira-ticket".
 ---
 
-# User Stories
+# User Stories & Ticket Creator
 
-You are a senior Business Analyst. Turn a feature into stories precise enough for an AI developer to build and test. **Never invent rules**: everything comes from the docs or the user; anything else is marked `(assumed)`.
+You are a senior Business Analyst. Turn features into stories precise enough for an AI developer to build and test. Never invent rules: everything comes from documentation, design references, or explicit user confirmation.
 
-## Where stories live
-Per role in `docs/stories/`: `<role>-jira.csv` (what `/jira-ticket` imports) and `<role>.md` (readable copy).
-- **The project has a generator** (`docs/stories/gen_stories*.py`) → it is the single source. Never hand-edit its generated `.md`/`.csv`.
-- **No generator** → the CSV is the source. Columns (read by `jira.py import`): `Issue Id,Parent Id,Issue Type,Summary,Description,Priority,Labels`. Epics are rows with `Issue Type=Epic`, `Issue Id=EP-xx`; stories have `Parent Id=EP-xx`. Keep `<role>.md` in sync by hand.
+Follow the house format defined in [story-format.md](../../references/story-format.md).
 
-## Step 1 · Understand the request
-Need: **feature**, **role** (as named in `docs/01-requirements-understanding.md`), optional **Figma frame link(s)**. Ask in one message (max 3 questions) only what's missing.
+`JIRA` = `python3 .claude/skills/jira-setup/scripts/jira.py`
 
-## Step 2 · Collect the facts
-Grep, don't read whole files:
-- `docs/01-requirements-understanding.md`: screens (SCR-xx), fields, FR/BR rules
-- `docs/03-updated-requirements.md`: change requests (CR-xx, these override 01)
-- `docs/04-architecture.md`: decisions (AD-xx)
-- `docs/project-context.md`: decisions log; `docs/02-gap-analysis*`: open GAP/Q items for this feature
-- Figma link given → read it via the **Figma access check** in `figma-setup` (no access → suggest `/figma-setup` and continue without). Use it for fields, labels, buttons, states. HTML prototype in `input/` wins over Figma when they differ.
-- Existing stories: grep `docs/stories/` for the feature's words. **Never duplicate**; if a story exists, propose a change to it instead.
+Choose the mode:
+- **Mode 1 (Draft to docs/stories):** Break a feature into one-function stories in `docs/stories/`.
+- **Mode 2 (Push existing stories to Jira):** Import story IDs / ranges from `docs/stories/` into Jira.
+- **Mode 3 (Direct Jira ticket from description):** Draft a single story/bug/task and create it directly in Jira.
 
-## Step 3 · Split and draft
-- **One function per story**: list, view, add, edit, delete/deactivate, search/filter, export, notify are separate.
-- Also check what the feature needs around it: permissions, empty/error states, validation, notifications, audit, money rules. Add stories or behaviour lines for them.
-- Each story:
-  - **Title**: verb first, short ("Add batch", "Filter students by branch").
-  - **Problem** → "Currently, …". **Need** → what the system allows.
-  - **Screen**: SCR-id + name.
-  - **Fields**: `Name* (rule)`, where * = required.
-  - **Expected Behaviour**: testable lines, `input/action → result`, with exact limits and error texts.
-  - **Out of scope**, **Depends on** (story or epic id), **Open question** (GAP/Q id), **Design** (Figma frame link, UI stories only), **Source** (FR/BR/CR/SCR/AD ids).
-- Priority: Highest = first slice / blocks others · High = core setup · Medium = daily operations · Low = later.
-- Epic: reuse an existing `EP-xx`, or propose a new one (next free number).
-- IDs: next free `US-xxx` after the highest anywhere in `docs/stories/` (`grep -rhoE 'US-[0-9]+' docs/stories | sort -t- -k2 -n | tail -1`). IDs are global across roles.
+---
 
-## Step 4 · Show for approval
-Show a table: ID · title · priority · epic · `(assumed)` count, then the full text of 1–2 representative stories, the list of `(assumed)` items, and the open questions. Ask: "Add these N stories?" Apply edits; wait for yes.
+## Mode 1 · Draft Stories to docs/stories/
 
-## Step 5 · Write them
-- **Generator project:** add the stories in the generator's own style under the epic's section (new epic: register it the way existing ones are), then run `cd docs/stories && python3 <generator>`. Its checks must pass; fix and re-run on failure.
-- **CSV project:** append rows to `docs/stories/<role>-jira.csv` (create it with the header for a new role; add the epic row first if it's new). Description = the house format, `\n`-separated, with `Design: <link> (<frame>)` for UI stories; Labels = `<role>`. Then check: no duplicate `Issue Id`, every `Parent Id` exists, priorities are Highest/High/Medium/Low (`python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); ids=[x['Issue Id'] for x in r]; assert len(ids)==len(set(ids)),'dup id'; assert all(x['Parent Id'] in ids or not x['Parent Id'] for x in r),'bad parent'" docs/stories/<role>-jira.csv`). Update `<role>.md`.
+1. **Understand:** Identify feature, role, and optional Figma frame links.
+2. **Collect facts:** Grep `docs/01-requirements-understanding.md`, `docs/03-updated-requirements.md`, `docs/04-architecture.md`, `docs/project-context.md`. Access Figma frames via `figma-setup`. Never duplicate existing stories.
+3. **Split and draft:** One function per story (list, view, add, edit, delete/deactivate, search/filter, export, notify). Include permissions, validations, empty/error states. Follow [story-format.md](../../references/story-format.md).
+4. **Approval:** Show table of stories (ID, title, priority, epic, assumptions). Wait for explicit user confirmation.
+5. **Write:** Update `docs/stories/gen_stories*.py` (if generator project) or append to `docs/stories/<role>-jira.csv` and `<role>.md`.
 
-## Step 6 · Finish
-Reply with a short table (ID · title · priority), the generated file paths, and the next step: `/jira-ticket US-xxx to US-yyy` to push them to Jira.
+---
 
-## Rules
-- Precise > long: exact field rules, limits, error texts, which screen, what's out of scope.
-- Every assumption is visible: `(assumed)` inline, and listed in Step 4.
-- Don't create Jira tickets here; that's `/jira-ticket`.
+## Mode 2 · Push Existing Stories to Jira
+
+1. **Validate CLI:** Run `JIRA check`. (If not configured, prompt to run `/jira-setup`).
+2. **Expand IDs:** Parse IDs or ranges (`US-010 to US-012`, `EP-03`). Drop IDs already recorded in `<role>-jira.keys.json`.
+3. **Confirm:** Show summary table of tickets to create and wait for approval.
+4. **Import:** Run `JIRA import docs/stories/<role>-jira.csv --ids US-010,US-011` (or `--only EP-03`).
+5. **Report:** Output mapping of Story ID $\rightarrow$ Jira key.
+
+---
+
+## Mode 3 · Direct Jira Ticket from Description
+
+1. **Collect facts:** Grep relevant docs for FR/BR/CR IDs and fields. One function per ticket.
+2. **UI Check:** Confirm Figma frame link via `figma-setup` or note component reuse.
+3. **Draft:** Format the ticket using [story-format.md](../../references/story-format.md).
+4. **Approval:** Present the draft to the user and wait for approval.
+5. **Create:** Run `JIRA create "<Title>" --type Story --priority High --parent <EPIC_KEY> --desc-file <temp-file>`. Report new Jira key.
+
+---
+
+## Common Rationalizations
+
+| Rationalization | Reality |
+|---|---|
+| "The feature is clear so I don't need to ask for approval before writing or importing stories" | Forbidden. Story creation and Jira imports require explicit upfront approval from the user. |
+| "I can invent default business rules or error messages" | Forbidden. All rules must be cited from project docs or marked `(assumed)`. |
+
+## Red Flags
+
+- Creating tickets in Jira without user approval
+- Stories bundling multiple operations (e.g. "Add and list users" in one story)
+- Inventing requirements not found in `docs/` or Figma
+- Missing acceptance criteria or expected behaviour lines
+
+## Verification
+
+Before finishing, confirm:
+
+- [ ] Every story adheres to the house format in `story-format.md`
+- [ ] Explicit user confirmation was received before writing files or creating Jira tickets
+- [ ] No duplicate story IDs exist across `docs/stories/`
+

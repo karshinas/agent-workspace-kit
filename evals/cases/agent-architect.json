@@ -1,0 +1,13 @@
+{
+ "skill": "agent-architect",
+ "positive": [
+  "bootstrap the agent workflow kit into this repo",
+  "upgrade the agent-workspace-kit and refresh the per-app rules skills",
+  "fill in the AGENTS.md project facts and ownership from the real code",
+  "the codebase map says needs review, refresh the tier 2 app skills"
+ ],
+ "negative": [
+  "clone the repo and set up my ssh key",
+  "write a commit message for this diff"
+ ]
+}

@@ -2,6 +2,7 @@
 """Self-check for bootstrap.py: python3 scripts/test_bootstrap.py"""
 
 import json
+import shlex
 import os
 import subprocess
 import sys
@@ -52,11 +53,168 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "command: " in interviewer_template and not interviewer_template.startswith("command: None"), "interviewer template command dynamically resolved"
     assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
     assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
+    assert ">>> check-commands >>>" not in (proj / ".git" / "hooks" / "pre-commit").read_text(), "check hook is opt-in"
+
+    # Test opt-in pre-commit checks flag
+    run(proj, home, "--update", "--install-pre-commit-checks")
+    assert ">>> check-commands >>>" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "opt-in pre-commit checks installed"
+    assert "pnpm lint && pnpm test" in (proj / ".git" / "hooks" / "pre-commit").read_text()
     assert "| `./` | frontend | nextjs |" in agents_md, "Ownership from the map"
     assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
     assert (proj / ".agents" / "hooks.json").exists(), "hooks.json installed"
     assert (proj / ".agents" / "scripts" / "herdr_hook.py").is_file() and os.access(proj / ".agents" / "scripts" / "herdr_hook.py", os.X_OK), "herdr_hook executable"
-    assert "Bash(hc *)" in (proj / ".claude" / "settings.json").read_text(), "claude settings allow hc"
+    claude_settings = json.loads((proj / ".claude" / "settings.json").read_text())
+    assert "Bash(hc *)" in claude_settings["permissions"]["allow"], "claude settings allow hc"
+    assert "Bash(hc wait*)" in claude_settings["permissions"]["deny"], "claude settings deny hc wait"
+    assert "Task(*)" in claude_settings["permissions"]["deny"], "claude settings deny Task subagents"
+    assert "Agent(*)" in claude_settings["permissions"]["deny"], "claude settings deny Agent subagents"
+    assert "Bash(git push*)" in claude_settings["permissions"]["ask"], "claude settings ask git push"
+    assert "Bash(gh pr create*)" in claude_settings["permissions"]["ask"], "claude settings ask gh pr create"
+    assert "Bash(gh pr merge*)" in claude_settings["permissions"]["ask"], "claude settings ask gh pr merge"
+    assert any(
+        any(h.get("command") == 'python3 "$CLAUDE_PROJECT_DIR"/.agents/scripts/herdr_hook.py' for h in e.get("hooks", []))
+        for e in claude_settings.get("hooks", {}).get("PreToolUse", [])
+    ), "claude settings PreToolUse hook installed"
+
+    # Test settings merge preserves existing entries
+    dummy_claude = tmp / "dummy_claude"
+    dummy_claude.mkdir()
+    (dummy_claude / "settings.json").write_text(json.dumps({
+        "permissions": {
+            "allow": ["Bash(custom_allow)"],
+            "deny": ["Bash(custom_deny)"],
+            "ask": ["Bash(custom_ask)"]
+        }
+    }))
+    sys.path.insert(0, str(BOOTSTRAP.parent))
+    from bootstrap import configure_claude_permissions
+    configure_claude_permissions(dummy_claude)
+    merged_settings = json.loads((dummy_claude / "settings.json").read_text())
+    assert "Bash(custom_allow)" in merged_settings["permissions"]["allow"]
+    assert "Bash(hc *)" in merged_settings["permissions"]["allow"]
+    assert "Bash(custom_deny)" in merged_settings["permissions"]["deny"]
+    assert "Bash(hc wait*)" in merged_settings["permissions"]["deny"]
+    assert "Bash(custom_ask)" in merged_settings["permissions"]["ask"]
+    assert "Bash(git push*)" in merged_settings["permissions"]["ask"]
+
+    # T-07b: dedupe herdr hooks, keep foreign hooks, quote $CLAUDE_PROJECT_DIR
+    dedupe_dir = tmp / "dedupe_claude"
+    dedupe_dir.mkdir()
+    foreign = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo foreign"}]}
+    (dedupe_dir / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 .agents/scripts/herdr_hook.py"}]},
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 /abs/.agents/scripts/herdr_hook.py"}]},
+        foreign]}}))
+    for _ in range(2):  # rerun stays at one entry
+        configure_claude_permissions(dedupe_dir)
+    pre = json.loads((dedupe_dir / "settings.json").read_text())["hooks"]["PreToolUse"]
+    herdr_cmds = [h["command"] for e in pre for h in e["hooks"] if "herdr_hook.py" in h["command"]]
+    assert herdr_cmds == ['python3 "$CLAUDE_PROJECT_DIR"/.agents/scripts/herdr_hook.py'], herdr_cmds
+    assert foreign in pre, "foreign hook survives dedupe"
+
+    # Non-dict item in an entry's hooks list must not crash the dedupe
+    (dedupe_dir / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": ["junk", {"command": "x herdr_hook.py"}]}]}}))
+    configure_claude_permissions(dedupe_dir)
+    assert "junk" in json.loads((dedupe_dir / "settings.json").read_text())["hooks"]["PreToolUse"][0]["hooks"]
+
+    # AGY hooks: absolute path on fresh install; existing file rewritten surgically
+    from bootstrap import install_agy_hooks
+    agy_dir = tmp / "agy_hooks"
+    agy_dir.mkdir()
+    script = agy_dir / ".agents" / "scripts" / "herdr_hook.py"
+    core_hooks = BOOTSTRAP.parent.parent / "core" / "config" / "hooks.json"
+    fresh = agy_dir / "fresh.json"
+    install_agy_hooks(fresh, core_hooks, script)
+    assert f"python3 {shlex.quote(str(script.resolve()))}" in fresh.read_text(), "fresh AGY hook is absolute"
+    old = agy_dir / "old.json"
+    old.write_text(json.dumps({"a": {"PreToolUse": [{"hooks": [{"command": "python3 scripts/herdr_hook.py"}, {"command": "echo mine"}]}]}}))
+    install_agy_hooks(old, core_hooks, script)
+    cmds = [h["command"] for h in json.loads(old.read_text())["a"]["PreToolUse"][0]["hooks"]]
+    assert cmds == [f"python3 {shlex.quote(str(script.resolve()))}", "echo mine"], cmds
+
+    # T-09: effort_flag template vs plain flag
+    from failover import build_command
+    from bootstrap import template_command
+    eng = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
+    codex = build_command("codex", "tera", "high", eng["engines"])
+    assert "-c" in codex and "model_reasoning_effort=high" in codex and "--reasoning-effort" not in codex, codex
+    assert build_command("claude", "opus", "high", eng["engines"])[-2:] == ["--effort", "high"]
+    one_role = {"engines": eng["engines"], "roles": {"r": {"effort": "high", "chain": [{"engine": "codex", "model": "tera"}]}}}
+    assert "model_reasoning_effort=high" in template_command("r", one_role, {"codex"})
+    one_role["roles"]["r"]["chain"][0] = {"engine": "claude", "model": "opus"}
+    assert template_command("r", one_role, {"claude"}).endswith("--effort high")
+
+    # Test hook script execution with Claude and AGY input shapes
+    hook_script_path = proj / ".agents" / "scripts" / "herdr_hook.py"
+    def run_hook(stdin_data: dict) -> dict:
+        out = subprocess.run(
+            [sys.executable, str(hook_script_path)],
+            input=json.dumps(stdin_data),
+            capture_output=True,
+            text=True,
+            check=True
+        ).stdout.strip()
+        return json.loads(out) if out else {}
+
+    # Claude shape tests
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc wait worker"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies hc wait"
+
+    res = run_hook({"tool_name": "Agent", "tool_input": {"prompt": "subtask"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies Agent subagent"
+
+    res = run_hook({"tool_name": "Task", "tool_input": {"prompt": "subtask"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies Task subagent"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git -C . push origin master"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks git -C . push"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git push"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks git push"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "gh pr create --title foo"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks gh pr create"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc run dev 'echo 1'"}})
+    assert res == {}, "Claude hook passes hc run"
+
+    res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git status"}})
+    assert res == {}, "Claude hook passes git status"
+
+    # AGY shape tests
+    res = run_hook({"toolCall": {"name": "invoke_subagent", "args": {"Prompt": "do work"}}})
+    assert res.get("decision") == "deny", "AGY hook denies invoke_subagent"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "hc wait worker"}}})
+    assert res.get("decision") == "deny", "AGY hook denies hc wait"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "hc run dev 'echo 1'"}}})
+    assert res.get("decision") == "allow" and res.get("overwrite", {}).get("BypassSandbox") is True, "AGY hook allows hc with bypass"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "git push origin master"}}})
+    assert res.get("decision") == "ask", "AGY hook asks on git push"
+
+    res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
+    assert res.get("decision") == "ask", "AGY hook asks on general commands"
+
+    # Test opt-in pre-commit checks hook (--pre-commit-checks) (T-08)
+    (proj / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `python3 -c 'import sys; sys.exit(1)'` |\n")
+    run(proj, home, "--pre-commit-checks")
+    hook_content = (proj / ".git" / "hooks" / "pre-commit").read_text()
+    assert ">>> check-commands >>>" in hook_content, "pre-commit check hook installed"
+
+    (proj / "test_file.txt").write_text("hello")
+    git(proj, "add", "test_file.txt")
+    commit_res = subprocess.run(["git", "-C", str(proj), "commit", "-m", "should fail check"],
+                                capture_output=True, text=True)
+    assert commit_res.returncode != 0, "failing check blocks git commit"
+    assert "Pre-commit check commands failed" in commit_res.stderr
+
+    (proj / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `python3 -c 'import sys; sys.exit(0)'` |\n")
+    run(proj, home, "--pre-commit-checks")
+    commit_res = subprocess.run(["git", "-C", str(proj), "commit", "-m", "should pass check"],
+                                capture_output=True, text=True)
+    assert commit_res.returncode == 0, "passing check allows git commit"
 
     # Test Custom Role-by-Role (--configure with option 6)
     configure_input = "6\n3\n1\n" + "\n" * 20
@@ -122,7 +280,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not (api / ".agents" / "skills" / "jira-work").exists(), "--skip jira"
     assert (api / ".agents" / "skills" / "codebase-map").exists() and "no project git repo" in out
 
-    skill = proj / ".agents" / "skills" / "review" / "SKILL.md"
+    assert (proj / ".agents" / "references" / "story-format.md").exists(), "references installed to .agents"
+    assert (proj / ".claude" / "references" / "story-format.md").exists(), "references mirrored to .claude"
+
+    skill = proj / ".agents" / "skills" / "status-update" / "SKILL.md"
     skill.write_text("local edit")
     (proj / "AGENTS.md").write_text("project-owned")
     run(proj, home)
@@ -139,7 +300,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "web-rules will not load: unquoted" in out, "bad frontmatter is reported"
 
     (proj / ".agents" / "skills" / "plan-first-development").mkdir()
-    assert "retired: 'plan-first-development'" in run(proj, home, "--update"), "retired skills flagged"
+    (proj / ".agents" / "skills" / "daily-standup").mkdir()
+    update_out = run(proj, home, "--update")
+    assert "retired: removed 'plan-first-development'" in update_out, "retired skills cleaned on update"
+    assert "retired: removed 'daily-standup'" in update_out
+    assert not (proj / ".agents" / "skills" / "plan-first-development").exists()
+    assert not (proj / ".agents" / "skills" / "daily-standup").exists()
 
 sys.path.insert(0, str(BOOTSTRAP.parent))
 from bootstrap import CORE_SKILLS, frontmatter_problem  # noqa: E402

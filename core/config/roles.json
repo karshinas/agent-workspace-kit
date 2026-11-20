@@ -16,7 +16,7 @@
       "bin": "codex",
       "base_flags": ["--no-daemon", "-a", "never", "--approve-for-me"],
       "model_flag": "-m",
-      "effort_flag": "--reasoning-effort"
+      "effort_flag": "-c model_reasoning_effort={effort}"
     }
   },
   "roles": {
