@@ -67,8 +67,13 @@ with tempfile.TemporaryDirectory() as tmp:
     })
     for repo in (ws, ws / "frontend", ws / "backend"):
         git(repo, "init", "-q")
+    write(ws, {"frontend/.husky/pre-commit": "npm test", "frontend/.commitlintrc.json": {}})
     git(ws / "frontend", "add", "-A")
-    git(ws / "frontend", "commit", "-qm", "init")  # backend stays uncommitted: current code must still be mapped
+    git(ws / "frontend", "commit", "-qm", "feat(web): init")
+    for msg, f in (("fix: a", "a.md"), ("docs: b", "b.md")):
+        write(ws, {f"frontend/{f}": msg})
+        git(ws / "frontend", "add", f)
+        git(ws / "frontend", "commit", "-qm", msg)  # backend stays uncommitted: current code must still be mapped
 
     start = time.time()
     print(run(ws).stdout.strip(), f"({time.time() - start:.2f}s)")
@@ -86,13 +91,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "backend/packages/db/drizzle" in m["migration_dirs"]
     assert not any(c["path"] == "key" for c in m["calls"]), "non-URL .get() ignored"
     conv = m["conventions"]
-    assert conv["repos"] == {} and "backend" not in conv["apps"], conv
+    assert "backend" not in conv["apps"], conv
+    repos = conv["repos"]
+    assert repos["frontend"] == {"commits": {"style": "conventional", "types": ["docs", "feat", "fix"], "commitlint": ".commitlintrc.json"},
+                                 "hooks": ["husky"]}, repos["frontend"]
+    assert repos["."]["commits"]["style"] == "unknown" and repos["backend"]["commits"]["style"] == "unknown", repos
     fe = conv["apps"]["frontend"]
     assert fe["naming"] == {"files": {".ts": "kebab-case"}, "dirs": "kebab-case"}, fe["naming"]  # .tsx has 2 samples: omitted
     import importlib.util
     spec = importlib.util.spec_from_file_location("map_workspace", MAPPER)
     mw = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mw)
+    conv_s, free_s = ["feat: a", "fix(x): b", "docs!: c", "chore: d"], ["Update readme"]
+    assert mw.commit_style(conv_s + free_s)["style"] == "conventional", "80% boundary passes"
+    assert mw.commit_style(conv_s[:3] + free_s * 2)["style"] == "free-form"
     assert mw.case_of("APIClient") == "PascalCase" and mw.case_of("URLParser") == "PascalCase" and mw.case_of("ID") == "mixed"
     assert fe["tests"] == {"suffix": ".test", "layout": "colocated", "example": "frontend/src/lib/billing-api.test.tsx"}, fe["tests"]
     assert fe["lint"] == {"eslint": "frontend/eslint.config.mjs", "prettier": ".prettierrc", "typescript": "frontend/tsconfig.json"}, fe["lint"]
@@ -147,6 +159,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "git -C" in root_hook and "codebase-map" in root_hook, "root repo commits the map"
     assert "git -C" not in (ws / "frontend/.git/hooks/pre-commit").read_text(), "sub-repos only refresh"
     run(ws, "--install-hooks", "--quiet")
+    run(ws)
+    assert json.loads((ws / "docs/codebase-map.json").read_text())["conventions"]["repos"]["."]["hooks"] == [], "local hooks are ignored"
     assert (ws / ".git/hooks/pre-commit").read_text().count(">>> codebase-map >>>") == 1, "hooks are idempotent"
 
     # Test pre-commit-checks via map_workspace.py (T-08)
