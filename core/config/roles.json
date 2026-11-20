@@ -24,47 +24,47 @@
       "effort": "high",
       "chain": [
         { "engine": "claude", "model": "opus" },
-        { "engine": "agy", "model": "gemini-4-argon" },
-        { "engine": "codex", "model": "gpt-6.2-astra" }
+        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "codex", "model": "tera" }
       ]
     },
     "tech-lead": {
       "effort": "high",
       "chain": [
         { "engine": "claude", "model": "opus" },
-        { "engine": "codex", "model": "gpt-6.2-astra" },
-        { "engine": "agy", "model": "gemini-4-argon" }
+        { "engine": "codex", "model": "tera" },
+        { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
     },
     "developer": {
       "effort": "medium",
       "chain": [
         { "engine": "claude", "model": "sonnet" },
-        { "engine": "codex", "model": "gpt-6.2-sol" },
-        { "engine": "agy", "model": "gemini-4-hydrogen" }
+        { "engine": "codex", "model": "tera" },
+        { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
     },
     "git-sync": {
       "effort": "low",
       "chain": [
-        { "engine": "agy", "model": "gemini-3.5-flash-lite" },
+        { "engine": "agy", "model": "gemini-3.8-flash" },
         { "engine": "claude", "model": "haiku" },
-        { "engine": "codex", "model": "gpt-6-luna" }
+        { "engine": "codex", "model": "luna" }
       ]
     },
     "reviewer": {
       "effort": "high",
       "chain": [
-        { "engine": "codex", "model": "gpt-6.2-astra" },
+        { "engine": "codex", "model": "tera" },
         { "engine": "claude", "model": "opus" },
-        { "engine": "agy", "model": "gemini-4-argon" }
+        { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
     },
     "qa": {
       "effort": "medium",
       "chain": [
-        { "engine": "agy", "model": "gemini-4-hydrogen" },
-        { "engine": "codex", "model": "gpt-6.1-terra" },
+        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "codex", "model": "tera" },
         { "engine": "claude", "model": "sonnet" }
       ]
     },
@@ -72,8 +72,8 @@
       "effort": "medium",
       "chain": [
         { "engine": "claude", "model": "haiku" },
-        { "engine": "agy", "model": "gemini-3.5-flash-lite" },
-        { "engine": "codex", "model": "gpt-6-luna" }
+        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "codex", "model": "luna" }
       ]
     }
   }

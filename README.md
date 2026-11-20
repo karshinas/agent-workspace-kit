@@ -56,7 +56,12 @@ ln -s "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" ~/.local/bin/agentkit   # once
 
 cd /path/to/workspace          # a repo, or a folder with frontend/ backend/ …
 agentkit                       # install into the current folder
-agentkit --configure           # interactively select preferred engines & models per role
+agentkit configure             # switch engines/models (All AGY, All Claude, All Codex, 3-way or 2-way mix)
+agentkit --preset all-agy      # quickly switch all roles to AGY (gemini-3.8-flash) with failovers
+agentkit --preset all-claude   # switch all roles to Claude Code
+agentkit --preset all-codex    # switch all roles to OpenAI Codex (tera/luna)
+agentkit --preset claude-agy   # mix Claude + AGY
+agentkit failover <worker>     # seamlessly failover a rate/quota-limited worker to the next engine
 agentkit --skip jira,figma     # leave out unused skill groups
 agentkit --update              # pull kit improvements later
 agentkit /other/project        # or pass a path

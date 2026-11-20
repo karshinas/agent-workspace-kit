@@ -12,12 +12,15 @@ Kit root: `$AGENT_WORKSPACE_KIT` (default `~/agent-workspace-kit`). If it's not 
 Ask all of these in a single message before touching files:
 
 1. **Tool integrations:** Is Jira used? Is Figma used? → anything unused goes into `--skip jira,figma`. UI skills are skipped automatically when there is no frontend.
-2. **Engines & models:** Probe `which claude agy codex`. Present the detected engines and propose the default role assignments:
-   - `pm` & `tech-lead` → `claude (opus)` (or top reasoning engine)
-   - `developer` & `qa` → `claude (sonnet)` (or fast development engine)
-   - `reviewer` → `codex (gpt-6.2-astra)` (cross-engine review)
-   - `git-sync` → `agy (gemini-3.5-flash-lite)` (lightweight git sync)
-   Ask: *"Accept these recommended role assignments, or customize engines/models for specific roles?"* (save custom choices into `.agents/roles.json`).
+2. **Engines & models:** Probe `which claude agy codex`. Present the detected engines and propose the role assignments / presets:
+   - Presets available:
+     - `All Claude`: Anthropic stack (`opus` / `sonnet` / `haiku`), with AGY + Codex fallbacks
+     - `All AGY`: Google stack (`gemini-3.8-flash`), with Claude + Codex fallbacks
+     - `All Codex`: OpenAI stack (`tera` / `luna`), with Claude + AGY fallbacks
+     - `Balanced 3-Way Mix`: Claude (`opus`/`sonnet`) Lead/Dev, Codex (`tera`) Reviewer, AGY (`gemini-3.8-flash`) QA/Git-Sync
+     - `Two-Engine Mix`: Pair Claude+AGY, AGY+Codex, or Claude+Codex
+     - `Custom`: fine-tune engines and models role-by-role
+   Ask: *"Accept balanced role assignments, or choose an engine profile (All AGY, All Claude, All Codex, Two-Engine Mix, or Custom)?"* (saved into `.agents/roles.json`).
 3. **Project facts:** Design reference, local URLs and a **local seed** test login (never a real account).
 4. **Git repo:** Is the workspace root a git repo? If not, offer `git init` so the map and `AGENTS.md` can be committed; otherwise the map stays local.
 
@@ -26,12 +29,18 @@ Ask all of these in a single message before touching files:
 ```bash
 python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> [--skip jira,figma]   # first install
 python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --update              # refresh kit skills + templates
-python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --configure           # choose preferred engines + models
+python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --configure           # interactive profile menu (All AGY, Claude, Codex, mix)
+agentkit configure                                                                    # quick terminal configuration
+agentkit --preset all-agy                                                             # switch all roles to AGY (gemini-3.8-flash)
+agentkit --preset all-claude                                                          # switch all roles to Claude
+agentkit --preset all-codex                                                           # switch all roles to Codex (tera/luna)
+agentkit --preset claude-agy                                                          # mix of Claude + AGY
+agentkit failover <worker-name>                                                       # failover quota-limited worker to next engine
 ```
 
 It:
 - installs the skills, roles and templates;
-- with `--configure`, interactively selects a preferred engine and model for each role, moves that choice to the front of its failover chain, and saves the result to `<workspace>/.agents/roles.json`;
+- with `configure`, interactively selects an engine profile (All AGY, All Claude, All Codex, 3-way mix, 2-engine mix, or custom role-by-role) with full multi-tier fallback chains, and saves to `<workspace>/.agents/roles.json`;
 - writes `docs/codebase-map.{md,json,html}`;
 - installs the refresh hooks in every repo;
 - creates the governance files if they are missing, pre-filling the Project facts, the apps and the Ownership table from the map.

@@ -67,14 +67,20 @@ hc send <name> "<answer>" # answer a worker's question
 
 ## 5. Engine failover (`.agents/roles.json`)
 
-Each role has an engine chain (e.g. `claude → agy → codex`) with model and flags.
+Each role has an engine chain (e.g. `claude → agy → codex`) with model and flags configured to handle rate and quota limits.
 
 1. Worker stops, or `hc get` shows `error`/`blocked` → `hc read --lines 30 <name>`.
 2. Quota signs (`usage limit`, `rate limit`, `quota exceeded`, `insufficient credit`, `overloaded`, `429`) → respawn on the next engine in the role's chain:
-   ```bash
-   hc kill <name> && hc rm <name>
-   hc run --bg --name <name> --cwd <repo-path> <next-engine-bin> <its base_flags> "Resume <ticket> per docs/task-plans/<task>/brief-<ticket>.md. Inspect git diff for work done so far. Write handoff-<name>.md."
-   ```
+   - **One-command failover:**
+     ```bash
+     agentkit failover <name>
+     # or: python3 "$AGENT_WORKSPACE_KIT/scripts/failover.py" <name>
+     ```
+   - **Manual failover:**
+     ```bash
+     hc kill <name> && hc rm <name>
+     hc run --bg --name <name> --cwd <repo-path> <next-engine-bin> <its base_flags> "Resume <ticket> per docs/task-plans/<task>/brief-<ticket>.md. Inspect git diff for work done so far. Write handoff-<name>.md."
+     ```
 3. Tests failing twice on the same step → respawn on a stronger model or higher effort (same chain).
 4. Whole chain exhausted → mark the ticket `BLOCKED (QUOTA_EXHAUSTED)` in `PROGRESS.md`, tell the user, stop. Work is safe on disk and in git.
 

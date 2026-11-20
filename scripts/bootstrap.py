@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """agent-workspace-kit bootstrapper.
 
-Usage: agentkit [target=.] [--update] [--skip jira,figma,ui]
+Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--skip jira,figma,ui]
+       agentkit configure [target=.] [--preset PRESET]
+       agentkit failover <worker-name> [--target=.]
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
 Installs kit skills into <target>/.agents/skills (mirrored as real copies in .claude/skills), the
@@ -39,6 +41,42 @@ SKIP_GROUPS = {
     "ui": {"verify-ui", "frontend-ui-engineering", "browser-testing-with-devtools"},
 }
 MAPPER = Path(".agents/skills/codebase-map/scripts/map_workspace.py")
+
+KNOWN_MODELS = {
+    "agy": ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-pro"],
+    "codex": ["tera", "luna", "gpt-5.1-codex-tera", "gpt-5.1-codex-luna"],
+    "claude": ["sonnet", "opus", "haiku", "claude-3-7-sonnet", "claude-3-5-sonnet"],
+}
+
+DEFAULT_ROLE_MODELS = {
+    "claude": {
+        "pm": "opus",
+        "tech-lead": "opus",
+        "developer": "sonnet",
+        "git-sync": "haiku",
+        "reviewer": "opus",
+        "qa": "sonnet",
+        "ticket-analyst": "haiku",
+    },
+    "agy": {
+        "pm": "gemini-3.8-flash",
+        "tech-lead": "gemini-3.8-flash",
+        "developer": "gemini-3.8-flash",
+        "git-sync": "gemini-3.8-flash",
+        "reviewer": "gemini-3.8-flash",
+        "qa": "gemini-3.8-flash",
+        "ticket-analyst": "gemini-3.8-flash",
+    },
+    "codex": {
+        "pm": "tera",
+        "tech-lead": "tera",
+        "developer": "tera",
+        "git-sync": "luna",
+        "reviewer": "tera",
+        "qa": "tera",
+        "ticket-analyst": "luna",
+    },
+}
 
 
 def detect_stack(target: Path) -> dict:
@@ -202,7 +240,7 @@ def template_command(role: str, roles: dict, installed: set[str]) -> str | None:
 
 
 def resolve_roles_summary(roles: dict, installed: set[str]) -> list[str]:
-    """Format human-readable role engine, model, and effort resolution lines."""
+    """Format human-readable role engine, model, and effort resolution lines with fallbacks."""
     lines = []
     for role, cfg in roles.get("roles", {}).items():
         chain = cfg.get("chain", [])
@@ -214,26 +252,165 @@ def resolve_roles_summary(roles: dict, installed: set[str]) -> list[str]:
         model_name = choice.get("model", "-")
         effort = cfg.get("effort", "-")
         orig = chain[0].get("engine", "-")
-        fb = f" [fallback from {orig}]" if is_fb else ""
-        lines.append(f"{role:<15} → {engine_name} ({model_name} · effort: {effort}){fb}")
+        fb_note = f" [fallback from {orig}]" if is_fb else ""
+
+        fallbacks = [c for c in chain if c != choice]
+        fb_str = " → ".join(f"{c.get('engine')} ({c.get('model')})" for c in fallbacks)
+        fb_display = f" | fallback: {fb_str}" if fb_str else ""
+        lines.append(f"{role:<15} → {engine_name} ({model_name} · effort: {effort}){fb_note}{fb_display}")
     return lines
 
 
-def configure_roles(roles: dict, input_fn=input, print_fn=print) -> dict:
-    """Interactively choose each role's preferred engine and model."""
+def build_fallback_chain(role: str, engine_order: list[str], custom_models: dict[str, str] | None = None) -> list[dict]:
+    """Build a complete chain for a role across given engines with appropriate models."""
+    custom = custom_models or {}
+    chain = []
+    for eng in engine_order:
+        model = custom.get(eng) or DEFAULT_ROLE_MODELS.get(eng, {}).get(role, "")
+        chain.append({"engine": eng, "model": model})
+    return chain
+
+
+def apply_profile(roles: dict, profile_name: str) -> dict:
+    """Apply a preset engine configuration across roles, ensuring complete fallback chains."""
+    engine_names = list(roles.get("engines", {}).keys()) or ["claude", "agy", "codex"]
+    profile = profile_name.lower().replace("_", "-")
+
+    if profile in ("all-claude", "claude"):
+        order = ["claude", "agy", "codex"]
+        order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+        for role, cfg in roles.get("roles", {}).items():
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    elif profile in ("all-agy", "agy", "gemini"):
+        order = ["agy", "claude", "codex"]
+        order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+        for role, cfg in roles.get("roles", {}).items():
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    elif profile in ("all-codex", "codex", "openai"):
+        order = ["codex", "claude", "agy"]
+        order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+        for role, cfg in roles.get("roles", {}).items():
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    elif profile in ("balanced", "balanced-mix", "mix", "3-way", "all"):
+        mix_assignments = {
+            "pm": ["claude", "agy", "codex"],
+            "tech-lead": ["claude", "codex", "agy"],
+            "developer": ["claude", "codex", "agy"],
+            "git-sync": ["agy", "claude", "codex"],
+            "reviewer": ["codex", "claude", "agy"],
+            "qa": ["agy", "codex", "claude"],
+            "ticket-analyst": ["claude", "agy", "codex"],
+        }
+        for role, cfg in roles.get("roles", {}).items():
+            order = mix_assignments.get(role, ["claude", "agy", "codex"])
+            order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    elif profile in ("claude-agy", "agy-claude"):
+        pair_assignments = {
+            "pm": ["claude", "agy", "codex"],
+            "tech-lead": ["claude", "agy", "codex"],
+            "developer": ["claude", "agy", "codex"],
+            "git-sync": ["agy", "claude", "codex"],
+            "reviewer": ["agy", "claude", "codex"],
+            "qa": ["agy", "claude", "codex"],
+            "ticket-analyst": ["claude", "agy", "codex"],
+        }
+        for role, cfg in roles.get("roles", {}).items():
+            order = pair_assignments.get(role, ["claude", "agy", "codex"])
+            order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    elif profile in ("agy-codex", "codex-agy"):
+        pair_assignments = {
+            "pm": ["codex", "agy", "claude"],
+            "tech-lead": ["codex", "agy", "claude"],
+            "developer": ["codex", "agy", "claude"],
+            "git-sync": ["agy", "codex", "claude"],
+            "reviewer": ["codex", "agy", "claude"],
+            "qa": ["agy", "codex", "claude"],
+            "ticket-analyst": ["agy", "codex", "claude"],
+        }
+        for role, cfg in roles.get("roles", {}).items():
+            order = pair_assignments.get(role, ["codex", "agy", "claude"])
+            order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    elif profile in ("claude-codex", "codex-claude"):
+        pair_assignments = {
+            "pm": ["claude", "codex", "agy"],
+            "tech-lead": ["claude", "codex", "agy"],
+            "developer": ["claude", "codex", "agy"],
+            "git-sync": ["codex", "claude", "agy"],
+            "reviewer": ["codex", "claude", "agy"],
+            "qa": ["claude", "codex", "agy"],
+            "ticket-analyst": ["codex", "claude", "agy"],
+        }
+        for role, cfg in roles.get("roles", {}).items():
+            order = pair_assignments.get(role, ["claude", "codex", "agy"])
+            order = [e for e in order if e in engine_names] + [e for e in engine_names if e not in order]
+            cfg["chain"] = build_fallback_chain(role, order)
+
+    return roles
+
+
+def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | None = None) -> dict:
+    """Interactively choose engine presets or fine-tune preferred engine, models, and fallback chains per role."""
     engines = roles.get("engines", {})
     if not engines:
         print_fn("      No engines are configured; keeping roles.json unchanged.")
         return roles
 
     engine_names = list(engines)
+
+    if preset:
+        roles = apply_profile(roles, preset)
+        return roles
+
+    print_fn("\nEngine & Model Configuration Profile:")
+    print_fn("  1. All Claude         (Anthropic stack: opus/sonnet/haiku · AGY+Codex failovers)")
+    print_fn("  2. All AGY            (Google stack: gemini-3.8-flash · Claude+Codex failovers)")
+    print_fn("  3. All Codex          (OpenAI stack: tera/luna · Claude+AGY failovers)")
+    print_fn("  4. Balanced 3-Way Mix (Claude Lead/Dev, Codex Reviewer, AGY QA/Git-Sync)")
+    print_fn("  5. Two-Engine Mix     (Claude+AGY, AGY+Codex, or Claude+Codex)")
+    print_fn("  6. Custom             (Configure engine and model role-by-role)")
+
+    try:
+        raw_choice = input_fn("Select profile [4]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        raw_choice = "4"
+
+    if raw_choice in ("1", "all-claude", "claude"):
+        return apply_profile(roles, "all-claude")
+    elif raw_choice in ("2", "all-agy", "agy"):
+        return apply_profile(roles, "all-agy")
+    elif raw_choice in ("3", "all-codex", "codex"):
+        return apply_profile(roles, "all-codex")
+    elif raw_choice in ("4", "balanced", "", "mix"):
+        return apply_profile(roles, "balanced")
+    elif raw_choice in ("5", "two", "pair", "two-engine"):
+        print_fn("\nSelect 2-engine pair:")
+        print_fn("  1. Claude + AGY    (Claude Lead/Dev · AGY QA/Sync/Review · Codex safety)")
+        print_fn("  2. AGY + Codex     (Codex Lead/Dev/Review · AGY QA/Sync · Claude safety)")
+        print_fn("  3. Claude + Codex  (Claude Lead/Dev/QA · Codex Review/Sync · AGY safety)")
+        pair_choice = input_fn("Pair choice [1]: ").strip()
+        if pair_choice in ("2", "agy-codex"):
+            return apply_profile(roles, "agy-codex")
+        elif pair_choice in ("3", "claude-codex"):
+            return apply_profile(roles, "claude-codex")
+        else:
+            return apply_profile(roles, "claude-agy")
+
+    # Custom role-by-role configuration
     for role, config in roles.get("roles", {}).items():
         chain = config.get("chain", [])
-        if not chain:
-            continue
-        current_engine = chain[0].get("engine")
+        current_engine = chain[0].get("engine") if chain else engine_names[0]
         default_engine = current_engine if current_engine in engines else engine_names[0]
-        print_fn(f"\nConfigure {role} (current: {current_engine or '-'} / {chain[0].get('model', '-')})")
+        curr_model = chain[0].get("model", "-") if chain else "-"
+        print_fn(f"\nConfigure {role} (current: {current_engine} / {curr_model})")
         for index, name in enumerate(engine_names, 1):
             print_fn(f"  {index}. {name} ({engines[name].get('bin', 'no CLI')})")
         raw_engine = input_fn(f"Engine [{engine_names.index(default_engine) + 1}]: ").strip()
@@ -247,13 +424,15 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print) -> dict:
                 else:
                     print_fn(f"  Unknown engine; keeping {default_engine}.")
 
+        # Model resolution with KNOWN_MODELS
         models = list(dict.fromkeys(
-            item.get("model") for role_config in roles.get("roles", {}).values()
-            for item in role_config.get("chain", [])
-            if item.get("engine") == selected_engine and item.get("model")
+            KNOWN_MODELS.get(selected_engine, []) +
+            [item.get("model") for role_config in roles.get("roles", {}).values()
+             for item in role_config.get("chain", [])
+             if item.get("engine") == selected_engine and item.get("model")]
         ))
         existing = next((item.get("model") for item in chain if item.get("engine") == selected_engine), None)
-        default_model = existing or (models[0] if models else "")
+        default_model = existing or DEFAULT_ROLE_MODELS.get(selected_engine, {}).get(role) or (models[0] if models else "")
         if models:
             print_fn("  Models: " + ", ".join(f"{i}. {model}" for i, model in enumerate(models, 1)))
         prompt = f"Model [{default_model}]: " if default_model else "Model: "
@@ -265,7 +444,14 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print) -> dict:
             except (ValueError, IndexError):
                 selected_model = raw_model
 
-        remaining = [item for item in chain if item.get("engine") != selected_engine]
+        # Build fallback chain with remaining engines preserved
+        fallback_engines = [e for e in engine_names if e != selected_engine]
+        remaining = []
+        for eng in fallback_engines:
+            existing_fb = next((item for item in chain if item.get("engine") == eng), None)
+            fb_model = existing_fb.get("model") if existing_fb else DEFAULT_ROLE_MODELS.get(eng, {}).get(role, "")
+            remaining.append({"engine": eng, "model": fb_model})
+
         config["chain"] = [{"engine": selected_engine, "model": selected_model}, *remaining]
     return roles
 
@@ -311,7 +497,7 @@ def configure_claude_permissions(claude_dir: Path) -> None:
     settings_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = False) -> None:
+def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = False, preset: str | None = None) -> None:
     if not target.is_dir():
         sys.exit(f"Error: target directory '{target}' does not exist.")
     print(f"\nagent-workspace-kit → {target}{'  (update)' if update else ''}\n")
@@ -328,7 +514,7 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
         template_roles = json.loads(roles_path.read_text()) if roles_path.exists() else json.loads((CORE_CONFIG / "roles.json").read_text())
     except (OSError, ValueError):
         template_roles = {}
-    if not configure and sys.stdin.isatty() and not update and not roles_path.exists():
+    if not configure and not preset and sys.stdin.isatty() and not update and not roles_path.exists():
         try:
             ans = input("Configure preferred CLI engines & models per role? [y/N]: ").strip().lower()
             if ans in ("y", "yes"):
@@ -336,13 +522,13 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
         except (EOFError, KeyboardInterrupt):
             pass
 
-    if configure:
-        template_roles = configure_roles(template_roles)
+    if configure or preset:
+        template_roles = configure_roles(template_roles, preset=preset)
         roles_path.parent.mkdir(parents=True, exist_ok=True)
         roles_path.write_text(json.dumps(template_roles, indent=2) + "\n")
         roles_source = ".agents/roles.json (configured)"
     installed = available_engines(template_roles)
-    count = install_templates(update, template_roles)
+    count = install_templates(update or configure or bool(preset), template_roles)
     print(f"[2/7] Engines & Herdr templates (from {roles_source})")
     print(f"      detected on PATH : {', '.join(sorted(installed)) or 'none'}")
     print("      role resolution  :")
@@ -421,13 +607,39 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
 
 
 if __name__ == "__main__":
+    raw_args = sys.argv[1:]
+    # Handle subcommands: 'agentkit configure [target]', 'agentkit update [target]', 'agentkit failover <worker>'
+    if raw_args and raw_args[0] == "failover":
+        failover_script = KIT_ROOT / "scripts" / "failover.py"
+        subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])
+        sys.exit(0)
+
+    # Normalize positional subcommands like 'configure' or 'update'
+    if raw_args and raw_args[0] == "configure":
+        raw_args = ["--configure", *raw_args[1:]]
+    elif raw_args and raw_args[0] == "update":
+        raw_args = ["--update", *raw_args[1:]]
+
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("target", nargs="?", default=".", help="project or workspace folder (default: current)")
     parser.add_argument("--update", action="store_true", help="refresh kit skills and Herdr templates in place")
     parser.add_argument("--configure", action="store_true", help="interactively choose preferred engine and model for each role")
+    parser.add_argument("--preset", default=None, choices=["all-claude", "all-agy", "all-codex", "balanced", "claude-agy", "agy-codex", "claude-codex"], help="preset engine profile")
     parser.add_argument("--skip", default="", help="comma list of optional groups: " + ",".join(SKIP_GROUPS))
-    args = parser.parse_args()
+    args = parser.parse_args(raw_args)
+
+    # If target is mistakenly set to 'configure' or 'update'
+    target_str = args.target
+    is_conf = args.configure
+    is_upd = args.update
+    if target_str == "configure":
+        target_str = "."
+        is_conf = True
+    elif target_str == "update":
+        target_str = "."
+        is_upd = True
+
     skip = {g for g in args.skip.split(",") if g}
     if skip - SKIP_GROUPS.keys():
         parser.error(f"unknown --skip group(s): {', '.join(sorted(skip - SKIP_GROUPS.keys()))}")
-    bootstrap(Path(args.target).resolve(), args.update, skip, args.configure)
+    bootstrap(Path(target_str).resolve(), is_upd, skip, is_conf, args.preset)

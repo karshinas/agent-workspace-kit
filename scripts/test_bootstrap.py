@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 BOOTSTRAP = Path(__file__).resolve().parent / "bootstrap.py"
+FAILOVER = Path(__file__).resolve().parent / "failover.py"
 
 
 def run(target: Path, home: Path, *flags: str, input_text: str = "") -> str:
@@ -52,14 +53,39 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (proj / ".agents" / "scripts" / "herdr_hook.py").is_file() and os.access(proj / ".agents" / "scripts" / "herdr_hook.py", os.X_OK), "herdr_hook executable"
     assert "Bash(hc *)" in (proj / ".claude" / "settings.json").read_text(), "claude settings allow hc"
 
-    configure_input = "3\n1\n" + "\n" * 12
+    # Test Custom Role-by-Role (--configure with option 6)
+    configure_input = "6\n3\n1\n" + "\n" * 12
     configured_out = run(proj, home, "--configure", input_text=configure_input)
     configured_roles = json.loads((proj / ".agents" / "roles.json").read_text())
     assert configured_roles["roles"]["pm"]["chain"][0] == {
-        "engine": "codex", "model": "gpt-6.2-astra"
+        "engine": "codex", "model": "tera"
     }, "--configure promotes selected engine and model for a role"
-    assert configured_roles["roles"]["pm"]["chain"][1]["engine"] == "claude", "--configure preserves failover chain"
+    assert any(c["engine"] == "claude" for c in configured_roles["roles"]["pm"]["chain"][1:]), "--configure preserves failover chain"
     assert "Engine [1]:" in configured_out and "Model [" in configured_out, "--configure prompts for engine and model"
+
+    # Test All AGY preset (--preset all-agy) with gemini-3.8-flash across roles
+    run(proj, home, "--preset", "all-agy")
+    agy_roles = json.loads((proj / ".agents" / "roles.json").read_text())
+    for role_name, rcfg in agy_roles["roles"].items():
+        assert rcfg["chain"][0]["engine"] == "agy", f"{role_name} primary is agy"
+        assert rcfg["chain"][0]["model"] == "gemini-3.8-flash", f"{role_name} model is gemini-3.8-flash"
+        engines_in_chain = [c["engine"] for c in rcfg["chain"]]
+        assert "claude" in engines_in_chain and "codex" in engines_in_chain, f"{role_name} has full fallback chain"
+
+    # Test Two-Engine Mix preset (claude-agy)
+    run(proj, home, "--preset", "claude-agy")
+    mix_roles = json.loads((proj / ".agents" / "roles.json").read_text())
+    assert mix_roles["roles"]["developer"]["chain"][0]["engine"] == "claude"
+    assert mix_roles["roles"]["developer"]["chain"][1]["engine"] == "agy"
+    assert mix_roles["roles"]["developer"]["chain"][1]["model"] == "gemini-3.8-flash"
+    assert mix_roles["roles"]["developer"]["chain"][2]["engine"] == "codex"
+
+    # Test Failover script dry run
+    failover_out = subprocess.run([
+        sys.executable, str(FAILOVER), "dev-T01", "--target", str(proj), "--dry-run"
+    ], capture_output=True, text=True, check=True).stdout
+    assert "Worker 'dev-T01' (Role: developer)" in failover_out
+    assert "Fallback engine: agy (model: gemini-3.8-flash)" in failover_out
 
     api = tmp / "api"  # backend-only, not a git repo
     (api / "src" / "routes").mkdir(parents=True)
