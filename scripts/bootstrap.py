@@ -547,6 +547,32 @@ def install_agy_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None
     hooks_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def install_codex_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None:
+    """Install/update the Codex hook while preserving unrelated project hooks."""
+    try:
+        data = json.loads((hooks_file if hooks_file.exists() else source).read_text())
+    except (OSError, ValueError):
+        return
+
+    command = f"python3 {shlex.quote(str(hook_script.resolve()))}"
+    events = data.setdefault("hooks", {})
+    pre_tool = events.setdefault("PreToolUse", [])
+    for entry in pre_tool:
+        if isinstance(entry, dict):
+            entry["hooks"] = [
+                hook for hook in entry.get("hooks", [])
+                if not (isinstance(hook, dict) and "herdr_hook.py" in str(hook.get("command", "")))
+            ]
+    pre_tool[:] = [entry for entry in pre_tool
+                   if not (isinstance(entry, dict) and "hooks" in entry and not entry["hooks"])]
+    pre_tool.append({
+        "matcher": "^Bash$",
+        "hooks": [{"type": "command", "command": command, "timeout": 10}],
+    })
+    hooks_file.parent.mkdir(parents=True, exist_ok=True)
+    hooks_file.write_text(json.dumps(data, indent=2) + "\n")
+
+
 def configure_claude_permissions(claude_dir: Path) -> None:
     """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts
     and enforces deny/ask gates via permissions and PreToolUse hook."""
@@ -707,7 +733,11 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     hook_state = "kept (project-owned)" if hooks_file.exists() else "created"
     install_agy_hooks(hooks_file, CORE_CONFIG / "hooks.json", hook_script)
 
-    print(f"[5/7] Failover matrix: .agents/roles.json {state} · hooks: {hook_state}")
+    codex_hooks_file = target / ".codex" / "hooks.json"
+    codex_hook_state = "kept (project-owned)" if codex_hooks_file.exists() else "created"
+    install_codex_hooks(codex_hooks_file, CORE_CONFIG / "codex_hooks.json", hook_script)
+
+    print(f"[5/7] Failover matrix: .agents/roles.json {state} · AGY hooks: {hook_state} · Codex hooks: {codex_hook_state}")
 
     facts = project_facts(target, stack, apps)
     for fname in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
