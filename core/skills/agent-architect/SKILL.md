@@ -71,7 +71,7 @@ It never overwrites the project's own files or Tier 2 skills.
 
 ## Step 3 · Write the Tier 2 skills (one pair per real app)
 
-For each frontend/backend app (and each DB package) in the map, pick its two or three richest modules (`MAP --module <name>`) and read them end to end. Before reading modules, read the app's line in `## Conventions` of `docs/codebase-map.md` (full detail: `conventions.apps.<app>` and `conventions.repos` in `docs/codebase-map.json`). Read code only to confirm or explain a fact. Then write these in `<workspace>/.agents/skills/`:
+For each frontend/backend app (and each DB package) in the map, first read the app's line and its repo's line in `## Conventions` of `docs/codebase-map.md` (full detail: `conventions.apps.<app>` and `conventions.repos` in `docs/codebase-map.json`). Then pick its two or three richest modules (`MAP --module <name>`) and read them end to end, only to confirm or explain a fact. Then write these in `<workspace>/.agents/skills/`:
 
 1. **`<app>-rules`** (e.g. `admin-web-rules`, `api-rules`): the architecture, the invariants and the silent traps. Each rule cites a real file as its example, and every naming / test / import / lint / commit / hook rule states the extracted fact and cites its `example` file (or config path). Where a fact is `mixed` or omitted, say so and describe what the code shows; never invent a rule.
 2. **`<app>-new-module`**: the project's own ordered steps for adding a module across layers, e.g. permission → table → migration → route → API client → page → tests. Give the exact paths, following the map's layout, and the exact commands, taken from the app's `commands`. Follow `modules.layers` for the layer order and `tests` for where and how tests are named.
