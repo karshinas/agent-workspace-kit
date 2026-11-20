@@ -523,9 +523,30 @@ def scan(root: Path, cfg: dict) -> dict:
         "routes": sorted(routes, key=lambda r: (r["path"], r["method"], r["file"])),
         "calls": sorted(calls, key=lambda c: (c["path"], c["file"])),
         "schemas": sorted(set(schemas)), "migration_dirs": sorted(migration_dirs),
-        "conventions": {"apps": conventions, "repos": {}},
+        "conventions": {"apps": conventions, "repos": {rel_path(root, r): repo_conventions(r) for r in sorted(project_repos(root, cfg), key=lambda r: rel_path(root, r))}},
         "modules": modules, "loose_files": len(loose), "warnings": warnings,
     }
+
+
+def commit_style(subjects: list[str]) -> dict:
+    hits = [m.group(1) for s in subjects if (m := re.match(r"(\w+)(?:\([^)]*\))?!?: ", s))]
+    if not subjects:
+        return {"style": "unknown"}
+    return {"style": "conventional", "types": sorted(set(hits))} if 5 * len(hits) >= 4 * len(subjects) else {"style": "free-form"}
+
+
+def repo_conventions(repo: Path) -> dict:
+    out = subprocess.run(["git", "-C", str(repo), "log", "--no-merges", "--format=%s", "-50", "HEAD"], capture_output=True, text=True)
+    commits = commit_style(out.stdout.splitlines() if not out.returncode else [])
+    commits["commitlint"] = next((p.name for p in sorted([*repo.glob("commitlint.config.*"), *repo.glob(".commitlintrc*")])), None)
+    try:
+        pkg = json.loads((repo / "package.json").read_text())
+    except (OSError, ValueError):
+        pkg = {}
+    hooks = {"husky": (repo / ".husky").is_dir(), "pre-commit": (repo / ".pre-commit-config.yaml").exists(),
+             "lefthook": any((repo / n).exists() for n in ("lefthook.yml", "lefthook.yaml", ".lefthook.yml"))}
+    keys = {k for k in ("husky", "simple-git-hooks", "lint-staged") if isinstance(pkg, dict) and k in pkg}
+    return {"commits": commits, "hooks": sorted(keys | {k for k, v in hooks.items() if v})}
 
 
 def pages_all(apps: dict) -> list[dict]:
