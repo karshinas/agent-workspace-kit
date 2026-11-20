@@ -97,9 +97,9 @@ If only a single detail is missing:
 ### Deep Ambiguity (< 70% confident or complex discovery needed)
 If the request is broad, underspecified, or requires an interactive discovery interview (e.g., "build me a new billing system" without specs):
 * **Do NOT bloat the PM session.** Spawning multi-turn Q&A in the PM chat consumes thousands of coordinator tokens that degrade downstream coordination.
-* **Spawn an Ephemeral Interviewer**:
+* **Spawn an Ephemeral Interviewer** with task-scoped naming:
   ```bash
-  hc run --bg --name interviewer interviewer "Interview user for <task>. Distill decisions to docs/task-plans/<task>/clarifications.md. Notify PM when done."
+  hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "Interview user for <task>. Distill decisions to docs/task-plans/<task>/clarifications.md. Notify PM when done."
   ```
 * **Multi-Channel Alerting**: The `interviewer` triggers desktop toast notification (`notify-send`), focuses the Herdr terminal, and notifies mobile/push.
 * **Vaporize Dialogue Tokens**: The user interacts directly with the `interviewer` terminal. When finished, the interviewer writes a concise (~200-token) summary to `docs/task-plans/<task>/clarifications.md`, alerts the PM (`hc send pm ...`), and terminates.
@@ -114,11 +114,11 @@ Once the User confirms ("go", "yes", "proceed", "looks good"):
 ### 1. Execution Routing
 - **Engineering / Multi-Agent Work:** Follow `design-driven-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
   - PM **never writes code directly**.
-  - Dispatch the **Technical Lead** via Herdr CLI:
+  - Dispatch the **Technical Lead** via Herdr CLI with task-scoped name:
     ```bash
-    hc run --bg --name tech-lead tech-lead "Coordinate execution for <task>. Skill: <skill>. Procedure: <procedure>. Report back to PM."
+    hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead "Coordinate execution for <task>. Skill: <skill>. Procedure: <procedure>. Report back to PM."
     ```
-  - Supervise reactively with `agentkit watch tech-lead` and monitor `docs/task-plans/<task>/PROGRESS.md`.
+  - Supervise reactively with `agentkit watch lead-<task>` and monitor `docs/task-plans/<task>/PROGRESS.md`.
 - **Pre-Code / Analysis Skills** (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`): Run directly, produce artifacts, and report.
 - **Small Single-Agent Work** (`incremental-implementation`, `sync-branch`, `status-update`): Needs no Tech Lead; execute directly after approval.
 

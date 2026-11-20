@@ -1,0 +1,12 @@
+{
+ "skill": "sync-branch",
+ "positive": [
+  "sync my branch with master",
+  "update my branch from the base branch safely",
+  "start a branch for the new task"
+ ],
+ "negative": [
+  "clone the repo",
+  "resolve migration number conflicts and renumber"
+ ]
+}

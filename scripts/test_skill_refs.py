@@ -4,7 +4,9 @@
 Enforces:
 1. No retired or duplicate skills exist in core/skills/.
 2. Marker blocks for shared formats live only in their designated owners.
-3. Every skill frontmatter has valid YAML name, a trigger phrase ('Use when' or 'Use for'),
+3. Role templates developer/reviewer/qa have a '## Output format' heading, and no
+   core/templates/*.md references a retired skill in backticks.
+4. Every skill frontmatter has valid YAML name, a trigger phrase ('Use when' or 'Use for'),
    and a description <= 1024 chars.
 
 Run: python3 scripts/test_skill_refs.py
@@ -19,6 +21,7 @@ from pathlib import Path
 KIT_ROOT = Path(__file__).resolve().parent.parent
 CORE_SKILLS = KIT_ROOT / "core" / "skills"
 CORE_REFS = KIT_ROOT / "core" / "references"
+CORE_TEMPLATES = KIT_ROOT / "core" / "templates"
 
 RETIRED_SKILLS = {
     "module-code-review",
@@ -75,6 +78,23 @@ def check_block_leakage() -> list[str]:
     return errors
 
 
+def check_templates() -> list[str]:
+    errors = []
+    for name in ("developer", "reviewer", "qa"):
+        path = CORE_TEMPLATES / f"{name}.md"
+        if not path.exists():
+            errors.append(f"core/templates/{name}.md: missing template file")
+        elif not re.search(r"^## Output format\s*$", path.read_text(encoding="utf-8"), re.MULTILINE):
+            errors.append(f"core/templates/{name}.md: missing '## Output format' heading")
+    for path in sorted(CORE_TEMPLATES.glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        # shortcut: only exact backticked retired names are caught, upgrade to resolving every backticked skill token if typos slip through
+        for retired in sorted(RETIRED_SKILLS):
+            if f"`{retired}`" in text:
+                errors.append(f"core/templates/{path.name}: references retired skill `{retired}`")
+    return errors
+
+
 def check_skill_frontmatters() -> list[str]:
     errors = []
     for skill_dir in sorted(CORE_SKILLS.iterdir()):
@@ -117,6 +137,7 @@ def main() -> int:
     errors = []
     errors.extend(check_no_retired_skills())
     errors.extend(check_block_leakage())
+    errors.extend(check_templates())
     errors.extend(check_skill_frontmatters())
 
     if errors:

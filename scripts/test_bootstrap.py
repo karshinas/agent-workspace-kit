@@ -2,6 +2,7 @@
 """Self-check for bootstrap.py: python3 scripts/test_bootstrap.py"""
 
 import json
+import shlex
 import os
 import subprocess
 import sys
@@ -65,11 +66,13 @@ with tempfile.TemporaryDirectory() as tmp:
     claude_settings = json.loads((proj / ".claude" / "settings.json").read_text())
     assert "Bash(hc *)" in claude_settings["permissions"]["allow"], "claude settings allow hc"
     assert "Bash(hc wait*)" in claude_settings["permissions"]["deny"], "claude settings deny hc wait"
+    assert "Task(*)" in claude_settings["permissions"]["deny"], "claude settings deny Task subagents"
+    assert "Agent(*)" in claude_settings["permissions"]["deny"], "claude settings deny Agent subagents"
     assert "Bash(git push*)" in claude_settings["permissions"]["ask"], "claude settings ask git push"
     assert "Bash(gh pr create*)" in claude_settings["permissions"]["ask"], "claude settings ask gh pr create"
     assert "Bash(gh pr merge*)" in claude_settings["permissions"]["ask"], "claude settings ask gh pr merge"
     assert any(
-        any(h.get("command") == "python3 .agents/scripts/herdr_hook.py" for h in e.get("hooks", []))
+        any(h.get("command") == 'python3 "$CLAUDE_PROJECT_DIR"/.agents/scripts/herdr_hook.py' for h in e.get("hooks", []))
         for e in claude_settings.get("hooks", {}).get("PreToolUse", [])
     ), "claude settings PreToolUse hook installed"
 
@@ -94,6 +97,53 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Bash(custom_ask)" in merged_settings["permissions"]["ask"]
     assert "Bash(git push*)" in merged_settings["permissions"]["ask"]
 
+    # T-07b: dedupe herdr hooks, keep foreign hooks, quote $CLAUDE_PROJECT_DIR
+    dedupe_dir = tmp / "dedupe_claude"
+    dedupe_dir.mkdir()
+    foreign = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo foreign"}]}
+    (dedupe_dir / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 .agents/scripts/herdr_hook.py"}]},
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 /abs/.agents/scripts/herdr_hook.py"}]},
+        foreign]}}))
+    for _ in range(2):  # rerun stays at one entry
+        configure_claude_permissions(dedupe_dir)
+    pre = json.loads((dedupe_dir / "settings.json").read_text())["hooks"]["PreToolUse"]
+    herdr_cmds = [h["command"] for e in pre for h in e["hooks"] if "herdr_hook.py" in h["command"]]
+    assert herdr_cmds == ['python3 "$CLAUDE_PROJECT_DIR"/.agents/scripts/herdr_hook.py'], herdr_cmds
+    assert foreign in pre, "foreign hook survives dedupe"
+
+    # Non-dict item in an entry's hooks list must not crash the dedupe
+    (dedupe_dir / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": ["junk", {"command": "x herdr_hook.py"}]}]}}))
+    configure_claude_permissions(dedupe_dir)
+    assert "junk" in json.loads((dedupe_dir / "settings.json").read_text())["hooks"]["PreToolUse"][0]["hooks"]
+
+    # AGY hooks: absolute path on fresh install; existing file rewritten surgically
+    from bootstrap import install_agy_hooks
+    agy_dir = tmp / "agy_hooks"
+    agy_dir.mkdir()
+    script = agy_dir / ".agents" / "scripts" / "herdr_hook.py"
+    core_hooks = BOOTSTRAP.parent.parent / "core" / "config" / "hooks.json"
+    fresh = agy_dir / "fresh.json"
+    install_agy_hooks(fresh, core_hooks, script)
+    assert f"python3 {shlex.quote(str(script.resolve()))}" in fresh.read_text(), "fresh AGY hook is absolute"
+    old = agy_dir / "old.json"
+    old.write_text(json.dumps({"a": {"PreToolUse": [{"hooks": [{"command": "python3 scripts/herdr_hook.py"}, {"command": "echo mine"}]}]}}))
+    install_agy_hooks(old, core_hooks, script)
+    cmds = [h["command"] for h in json.loads(old.read_text())["a"]["PreToolUse"][0]["hooks"]]
+    assert cmds == [f"python3 {shlex.quote(str(script.resolve()))}", "echo mine"], cmds
+
+    # T-09: effort_flag template vs plain flag
+    from failover import build_command
+    from bootstrap import template_command
+    eng = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
+    codex = build_command("codex", "tera", "high", eng["engines"])
+    assert "-c" in codex and "model_reasoning_effort=high" in codex and "--reasoning-effort" not in codex, codex
+    assert build_command("claude", "opus", "high", eng["engines"])[-2:] == ["--effort", "high"]
+    one_role = {"engines": eng["engines"], "roles": {"r": {"effort": "high", "chain": [{"engine": "codex", "model": "tera"}]}}}
+    assert "model_reasoning_effort=high" in template_command("r", one_role, {"codex"})
+    one_role["roles"]["r"]["chain"][0] = {"engine": "claude", "model": "opus"}
+    assert template_command("r", one_role, {"claude"}).endswith("--effort high")
+
     # Test hook script execution with Claude and AGY input shapes
     hook_script_path = proj / ".agents" / "scripts" / "herdr_hook.py"
     def run_hook(stdin_data: dict) -> dict:
@@ -109,6 +159,12 @@ with tempfile.TemporaryDirectory() as tmp:
     # Claude shape tests
     res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc wait worker"}})
     assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies hc wait"
+
+    res = run_hook({"tool_name": "Agent", "tool_input": {"prompt": "subtask"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies Agent subagent"
+
+    res = run_hook({"tool_name": "Task", "tool_input": {"prompt": "subtask"}})
+    assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "deny", "Claude hook denies Task subagent"
 
     res = run_hook({"tool_name": "Bash", "tool_input": {"command": "git -C . push origin master"}})
     assert res.get("hookSpecificOutput", {}).get("permissionDecision") == "ask", "Claude hook asks git -C . push"
@@ -126,6 +182,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert res == {}, "Claude hook passes git status"
 
     # AGY shape tests
+    res = run_hook({"toolCall": {"name": "invoke_subagent", "args": {"Prompt": "do work"}}})
+    assert res.get("decision") == "deny", "AGY hook denies invoke_subagent"
+
     res = run_hook({"toolCall": {"name": "run_command", "args": {"CommandLine": "hc wait worker"}}})
     assert res.get("decision") == "deny", "AGY hook denies hc wait"
 

@@ -25,7 +25,7 @@ KIT_ROOT = Path(__file__).resolve().parent.parent
 ROLE_PREFIXES = [
     ("tech-lead", re.compile(r"^(tech-lead|lead)([-_].*)?$", re.IGNORECASE)),
     ("developer", re.compile(r"^(dev|developer)([-_].*)?$", re.IGNORECASE)),
-    ("reviewer", re.compile(r"^(reviewer|review)([-_].*)?$", re.IGNORECASE)),
+    ("reviewer", re.compile(r"^(reviewer|review|rev)([-_].*)?$", re.IGNORECASE)),
     ("qa", re.compile(r"^qa([-_].*)?$", re.IGNORECASE)),
     ("git-sync", re.compile(r"^(git-sync|sync)([-_].*)?$", re.IGNORECASE)),
     ("ticket-analyst", re.compile(r"^(ticket-analyst|analyst)([-_].*)?$", re.IGNORECASE)),

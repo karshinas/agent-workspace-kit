@@ -20,8 +20,22 @@ Dirty tree → `git stash push -u -m "sync-<branch>"` and note the stash ref.
 
 ## 2. New branch, or sync
 
-- **New task:** `git checkout -b feature/<task> origin/<base>` (if `feature/<task>` already exists, ask before reusing or resetting it).
+- **New task (isolated/single task):** `git checkout -b feature/<task> origin/<base>` (if `feature/<task>` already exists, ask before reusing or resetting it).
 - **Sync:** `git merge origin/<base>`. Use merge, not rebase, on a branch that's already pushed, unless the team says otherwise.
+
+### 2b. Parallel Tasks: Worktree Isolation (Mandatory when multiple tasks run concurrently)
+
+When multiple sessions or tasks run simultaneously, **never switch branches in the main working tree**, as this disrupts other active terminals. Use a Git Worktree to provide a fully isolated working directory:
+
+1. **Create Worktree:**
+   ```bash
+   git worktree add .worktrees/<task> -b feature/<task> origin/<base>
+   ```
+2. **Execute within Worktree:** Set `--cwd <repo>/.worktrees/<task>` for all Herdr worker terminals (`lead-<task>`, `dev-<task>-Txx`, etc.).
+3. **Clean up upon completion/merge:**
+   ```bash
+   git worktree remove .worktrees/<task>
+   ```
 
 **Stop and report, don't resolve**, when:
 - two branches added migrations with the same number (`migration-numbering`),

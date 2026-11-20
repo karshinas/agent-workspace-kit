@@ -1,0 +1,13 @@
+{
+ "skill": "codebase-map",
+ "positive": [
+  "where is the invoice module, which files does it have",
+  "refresh the map of the codebase",
+  "is the codebase map stale",
+  "inventory every module in this app with its pages and API routes"
+ ],
+ "negative": [
+  "find the bug in the login handler",
+  "map the user journeys for the intake overview"
+ ]
+}

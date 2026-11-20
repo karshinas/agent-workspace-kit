@@ -1,0 +1,12 @@
+{
+ "skill": "verify-ui",
+ "positive": [
+  "verify this screen against the design",
+  "qa the running page for layout match, journeys and real versus mocked data",
+  "check api requests and console errors on the module and write a qa report with screenshots"
+ ],
+ "negative": [
+  "write playwright regression tests for the ticket",
+  "implement the figma frame in react"
+ ]
+}

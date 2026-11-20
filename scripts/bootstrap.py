@@ -252,7 +252,8 @@ def template_command(role: str, roles: dict, installed: set[str]) -> str | None:
         command.extend([engine["model_flag"], model])
     effort = role_config.get("effort")
     if effort and engine.get("effort_flag"):
-        command.extend([engine["effort_flag"], effort])
+        flag = engine["effort_flag"]
+        command.extend(shlex.split(flag.replace("{effort}", effort)) if "{effort}" in flag else [flag, effort])
     return shlex.join(command)
 
 
@@ -508,6 +509,29 @@ def install_templates(update: bool, roles: dict | None = None) -> int:
     return count
 
 
+def install_agy_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None:
+    """Write AGY hooks.json (or update an existing one), pointing every herdr_hook.py
+    command at the absolute script path so it resolves from any cwd or nested repo."""
+    try:
+        data = json.loads((hooks_file if hooks_file.exists() else source).read_text())
+    except (OSError, ValueError):
+        return  # unreadable project-owned file: leave it alone
+    cmd = f"python3 {shlex.quote(str(hook_script.resolve()))}"
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "herdr_hook.py" in str(node.get("command", "")):
+                node["command"] = cmd
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(data)
+    hooks_file.write_text(json.dumps(data, indent=2) + "\n")
+
+
 def configure_claude_permissions(claude_dir: Path) -> None:
     """Ensure Claude Code auto-allows Herdr CLI commands without permission prompts
     and enforces deny/ask gates via permissions and PreToolUse hook."""
@@ -525,7 +549,7 @@ def configure_claude_permissions(claude_dir: Path) -> None:
     perms["allow"] = sorted(allow)
 
     deny = set(perms.get("deny", []))
-    deny.update(["Bash(hc wait*)"])
+    deny.update(["Bash(hc wait*)", "Task(*)", "Agent(*)"])
     perms["deny"] = sorted(deny)
 
     ask = set(perms.get("ask", []))
@@ -534,23 +558,16 @@ def configure_claude_permissions(claude_dir: Path) -> None:
 
     hooks = data.setdefault("hooks", {})
     pre_tool = hooks.setdefault("PreToolUse", [])
-    hook_cmd = "python3 .agents/scripts/herdr_hook.py"
-    has_hook = any(
-        any(h.get("command") == hook_cmd for h in entry.get("hooks", []))
-        for entry in pre_tool
-        if isinstance(entry, dict)
-    )
-    if not has_hook:
-        pre_tool.append({
-            "matcher": "Bash",
-            "hooks": [
-                {
-                    "type": "command",
-                    "command": hook_cmd,
-                    "timeout": 10,
-                }
-            ],
-        })
+    hook_cmd = 'python3 "$CLAUDE_PROJECT_DIR"/.agents/scripts/herdr_hook.py'
+    # Drop every herdr_hook entry (relative/absolute/old matcher) so reruns leave exactly one.
+    for entry in pre_tool:
+        if isinstance(entry, dict):
+            entry["hooks"] = [h for h in entry.get("hooks", []) if not (isinstance(h, dict) and "herdr_hook.py" in str(h.get("command", "")))]
+    pre_tool[:] = [e for e in pre_tool if not (isinstance(e, dict) and "hooks" in e and not e["hooks"])]
+    pre_tool.append({
+        "matcher": "Bash|Agent|Task",
+        "hooks": [{"type": "command", "command": hook_cmd, "timeout": 10}],
+    })
 
     settings_file.write_text(json.dumps(data, indent=2) + "\n")
 
@@ -650,8 +667,7 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     shutil.copy2(CORE_CONFIG / "herdr_hook.py", hook_script)
     hook_script.chmod(0o755)
     hook_state = "kept (project-owned)" if hooks_file.exists() else "created"
-    if hook_state == "created":
-        shutil.copy2(CORE_CONFIG / "hooks.json", hooks_file)
+    install_agy_hooks(hooks_file, CORE_CONFIG / "hooks.json", hook_script)
 
     print(f"[5/7] Failover matrix: .agents/roles.json {state} · hooks: {hook_state}")
 

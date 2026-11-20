@@ -1,0 +1,13 @@
+{
+ "skill": "herdr-protocol",
+ "positive": [
+  "how do I dispatch a worker with hc run and write the handoff file",
+  "engine failover when a worker hits quota under herdr",
+  "resume a herdr worker after context loss",
+  "what must every herdr brief contain"
+ ],
+ "negative": [
+  "schedule a recurring cloud agent",
+  "run the test suite"
+ ]
+}

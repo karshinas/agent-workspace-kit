@@ -12,11 +12,15 @@ One definition of how agents work together. Workflow skills say *what* to do; th
 **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks): they are invisible in the Herdr GUI/mobile and break failover. Every worker is a Herdr terminal:
 
 ```bash
-hc run --bg --name <worker-name> --cwd <repo-path> <role> "<brief>"
+hc run --bg --name <worker-name> --label task=<task> --label role=<role> --cwd <repo-path> <role> "<brief>"
 ```
 
-- `<role>` is a template in `~/.config/herdr-core/templates/` (`tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`).
-- Name workers `<role>-<ticket>` (`dev-T03`, `reviewer-T03`, `qa-PROJ-12`) so parallel tasks never collide.
+- `<role>` is a template in `~/.config/herdr-core/templates/` (`tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`, `interviewer`).
+- **Task-Scoped Terminal Names (Mandatory)**: Name workers `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `interview-<task>`, `dev-<task>-T03`, `rev-<task>-T03`, `qa-<task>-T03`) so concurrent tasks and sessions NEVER collide in Herdr. Keep names within 32 chars (`[a-z0-9-_]`), abbreviating the task slug if necessary.
+- **Labels (`--label`)**: Tag every terminal with `--label task=<task> --label role=<role>`.
+- **Zero Cross-Task Interference**: Agents and coordinators are strictly forbidden from inspecting, sending input to, modifying, or killing terminals that belong to another task slug. You only manage terminals matching your own active task.
+- **Working Tree Isolation (`--cwd`)**: When concurrent tasks exist, run `git-sync` with a dedicated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`). Set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.
+- **Targeted Staging (Ban `git add .` / `git commit -a`)**: Workers must stage only the specific files modified within their ticket's scope (`git add <file1> <file2>`). Running blanket `git add .`, `git add -A`, or `git commit -a` is strictly forbidden to prevent accidental inclusion of untracked files or other workers' changes.
 - Only if `hc` is missing (`command -v hc` is empty) may you use the engine's native subagent tool, with the same brief and handoff rules.
 - Spawn agents only when parallel work saves time; a one-file change needs no team. Never let two workers edit the same file at once.
 - **Never silently substitute or take over worker roles & Zero assumptions:** If worker dispatch fails (sandbox permissions, socket/daemon errors, offline server), you must **never** silently execute the worker's role or tasks yourself, and never assume the user wants you to bypass Herdr. If the Herdr daemon is stopped (`server stopped`), STOP IMMEDIATELY, report that Herdr is offline, and instruct the user to run `herdr` or `hc server start`. Only proceed with direct execution if the user explicitly gives approval.

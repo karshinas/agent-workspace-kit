@@ -3,8 +3,9 @@
 
 Enforces:
 1. Deny blind `hc wait` commands (mandatory active supervision: use `agentkit watch <worker>`).
-2. Ask on `git push`, `gh pr create`, `gh pr merge` (per AGENTS.md rules).
-3. Allow and set BypassSandbox: true for other Herdr CLI (`hc`) commands in AGY.
+2. Deny in-process subagents (`invoke_subagent`, `Task`, `Agent`) — all workers must be Herdr terminals.
+3. Ask on `git push`, `gh pr create`, `gh pr merge` (per AGENTS.md rules).
+4. Allow and set BypassSandbox: true for other Herdr CLI (`hc`) commands in AGY.
 """
 
 from __future__ import annotations
@@ -32,6 +33,11 @@ GH_PR_RE = re.compile(
 DENY_REASON_HC_WAIT = (
     "Blind 'hc wait' is blocked. Always use 'agentkit watch <worker>' for active supervision."
 )
+DENY_REASON_SUBAGENT = (
+    "In-process subagents are strictly banned. In-process subagents break Herdr visibility, "
+    "GUI tracking, and automated 3-way engine failover. All workers must be spawned as Herdr "
+    "terminals via 'hc run --bg --name <name> <role> \"...\"'."
+)
 ASK_REASON_GIT = (
     "Push, PR creation, and merging require explicit user confirmation per AGENTS.md rules."
 )
@@ -54,11 +60,20 @@ def classify_command(cmd: str) -> str:
     return "other"
 
 
-def handle_claude(cmd: str) -> dict | None:
-    """Evaluate command for Claude Code PreToolUse hook.
+def handle_claude(tool_name: str, cmd: str) -> dict | None:
+    """Evaluate tool call for Claude Code PreToolUse hook.
 
     Returns hookSpecificOutput dict or None (pass-through).
     """
+    if tool_name in ("Agent", "Task", "invoke_subagent"):
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": DENY_REASON_SUBAGENT,
+            }
+        }
+
     c = classify_command(cmd)
     if c == "deny_wait":
         return {
@@ -79,8 +94,14 @@ def handle_claude(cmd: str) -> dict | None:
     return None
 
 
-def handle_agy(cmd: str) -> dict:
-    """Evaluate command for Antigravity (AGY) run_command PreToolUse hook."""
+def handle_agy(tool_name: str, cmd: str) -> dict:
+    """Evaluate tool call for Antigravity (AGY) PreToolUse hook."""
+    if tool_name == "invoke_subagent":
+        return {
+            "decision": "deny",
+            "reason": DENY_REASON_SUBAGENT,
+        }
+
     c = classify_command(cmd)
     if c == "deny_wait":
         return {
@@ -107,8 +128,8 @@ def main() -> None:
             cmd = sys.argv[2]
             print(json.dumps({
                 "classification": classify_command(cmd),
-                "claude": handle_claude(cmd),
-                "agy": handle_agy(cmd),
+                "claude": handle_claude("Bash", cmd),
+                "agy": handle_agy("run_command", cmd),
             }))
             return
 
@@ -125,32 +146,33 @@ def main() -> None:
 
     # AGY input shape: {"toolCall": {"name": "run_command", "args": {"CommandLine": "..."}}}
     tool_call = data.get("toolCall", {})
-    if isinstance(tool_call, dict) and tool_call.get("name") == "run_command":
+    if isinstance(tool_call, dict) and "name" in tool_call:
+        tool_name = tool_call.get("name", "")
         cmd = tool_call.get("args", {}).get("CommandLine", "")
-        res = handle_agy(cmd)
+        res = handle_agy(tool_name, cmd)
         sys.stdout.write(json.dumps(res) + "\n")
         return
 
     # Claude Code input shape: {"tool_name": "Bash", "tool_input": {"command": "..."}}
     # or {"hook_event_name": "PreToolUse", "tool_input": {"command": "..."}}
-    tool_name = data.get("tool_name")
+    tool_name = data.get("tool_name", "")
     tool_input = data.get("tool_input")
-    if tool_name == "Bash" or (isinstance(tool_input, dict) and "command" in tool_input) or "command" in data:
+    if tool_name or (isinstance(tool_input, dict) and "command" in tool_input) or "command" in data:
         if isinstance(tool_input, dict) and "command" in tool_input:
             cmd = tool_input.get("command", "")
         else:
             cmd = data.get("command", "")
-        claude_res = handle_claude(cmd)
+        claude_res = handle_claude(tool_name, cmd)
         if claude_res:
             sys.stdout.write(json.dumps(claude_res) + "\n")
         else:
             sys.stdout.write("{}\n")
         return
 
-    # Fallback: if CommandLine is in data, treat as AGY
+    # Fallback: if CommandLine is in data, treat as AGY run_command
     if "CommandLine" in data:
         cmd = data.get("CommandLine", "")
-        sys.stdout.write(json.dumps(handle_agy(cmd)) + "\n")
+        sys.stdout.write(json.dumps(handle_agy("run_command", cmd)) + "\n")
         return
 
     # Default fallback for AGY

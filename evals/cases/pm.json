@@ -1,0 +1,12 @@
+{
+ "skill": "pm",
+ "positive": [
+  "propose the best skills and procedure for this task and wait for my go",
+  "coordinate a multi-phase task and secure upfront approval",
+  "which skill should I use for this non-trivial task, give me an RFC"
+ ],
+ "negative": [
+  "fix the failing unit test",
+  "summarise what I did today"
+ ]
+}

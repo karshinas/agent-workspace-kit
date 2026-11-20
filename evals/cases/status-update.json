@@ -1,0 +1,12 @@
+{
+ "skill": "status-update",
+ "positive": [
+  "write my daily standup from git history",
+  "summarise this branch as a hand-off",
+  "what did I do today, give me a status update"
+ ],
+ "negative": [
+  "write a changelog for the release",
+  "write a commit message"
+ ]
+}

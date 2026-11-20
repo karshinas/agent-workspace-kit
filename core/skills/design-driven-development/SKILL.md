@@ -20,9 +20,19 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 
 ## Step 0 · Start
 
+> ⛔ **MANDATORY TOP-LEVEL DISPATCH GATE (NO LOCAL EXECUTION IN THIS SESSION)**
+> If you are the interactive session receiving `/design-driven-development`:
+> - **YOUR ROLE IS PM ONLY.**
+> - **STRICTLY FORBIDDEN**: You MUST NOT perform codebase exploration, write `01-understanding.md`, `02-existing-flow.md`, or `03-implementation-plan.md`, or write/edit code in this session. Never collapse into single-agent execution.
+> - **MANDATORY FIRST ACTION**: Immediately spawn the Tech Lead in a dedicated Herdr terminal with task-scoped naming:
+>   ```bash
+>   hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow, and 03-implementation-plan in docs/task-plans/<task>/, and report back to PM."
+>   ```
+> - **MANDATORY SUPERVISION**: Actively supervise via `agentkit watch lead-<task>`. Wait for the Tech Lead to complete the plan and present it to you before presenting the upfront "Go" gate to the user.
+
 1. PM asks for a task slug (`move-in-requests`) and spawns the Tech Lead.
 2. **Resuming?** If `docs/task-plans/<task>/PROGRESS.md` exists → run the resume handshake (`herdr-protocol` §6) and jump to Step 4.
-3. Tech Lead spawns `git-sync` to create `feature/<task>` from the base branch (`sync-branch`, which stashes dirty work first), and record branch + SHA + stash ref in `00-snapshot.md`. All findings refer to this snapshot; if the branch moves during analysis, note which findings may be stale.
+3. Tech Lead spawns `git-sync` to create `feature/<task>` from the base branch (`sync-branch`, which stashes dirty work first, or provisions an isolated Git Worktree `.worktrees/<task>` if other tasks are concurrently active), and record branch + SHA + stash ref in `00-snapshot.md`. All findings refer to this snapshot; if the branch moves during analysis, note which findings may be stale.
 
 ## Step 1 · Understand and explore
 
@@ -33,7 +43,7 @@ Write in `docs/task-plans/<task>/`:
 
 For big tasks, run the code trace and the design walk as two parallel analysis workers, each writing a handoff.
 
-**Ambiguity or missing capability** → Tech Lead reports it to the PM → PM delegates discovery to the ephemeral `interviewer` sidecar (or asks ONE targeted question if minor). Do not assume.
+**Ambiguity or missing capability** → Tech Lead reports it to the PM → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "..."`) or asks ONE targeted question if minor. Do not assume.
 
 ## Step 2 · Plan as tickets & execution phases
 
@@ -75,16 +85,22 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
   3. Final Convergence & Ship Gate (Step 5 & 6).
 
 ### Per-Ticket Loop:
-1. **Build:** write `brief-T-xx.md` (the 7 items per `herdr-protocol` §2), spawn `developer` (`incremental-implementation`). Tick each sub-task as soon as verified.
-2. **Review:** spawn `reviewer` on ticket diff (`code-review-and-quality` + `code-simplification`) → `review-T-xx.md`. Defects → `amendment-T-xx.md` back to developer, then review again.
-3. **QA:** spawn `qa` (`verify-ui`) → `qa-T-xx.md` with PASS/FAIL against criteria and screenshots. Defects → developer → review → QA again.
+1. **Build:** write `brief-T-xx.md` (the 7 items per `herdr-protocol` §2), spawn `developer` (`incremental-implementation`) with task-scoped name:
+   `hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer "..."`
+   Tick each sub-task as soon as verified.
+2. **Review:** spawn `reviewer` on ticket diff (`code-review-and-quality` + `code-simplification`):
+   `hc run --bg --name rev-<task>-Txx --label task=<task> --label role=reviewer reviewer "..."`
+   Defects → `amendment-T-xx.md` back to developer, then review again.
+3. **QA:** spawn `qa` (`verify-ui`):
+   `hc run --bg --name qa-<task>-Txx --label task=<task> --label role=qa qa "..."`
+   with PASS/FAIL against criteria and screenshots. Defects → developer → review → QA again.
 4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push.
 5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, PM asks user. Never adjust scope silently.
 
 ### Lead Context Rotation at Boundaries:
 To prevent context degradation (follow `context-engineering`), rotate context at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8:
 ```bash
-agentkit rotate tech-lead --task <task>
+agentkit rotate lead-<task> --task <task>
 ```
 The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handshake with hard-halt safety.
 
