@@ -515,15 +515,15 @@ with tempfile.TemporaryDirectory() as tmp:
     def cmds(rows, name):
         return [r for r in rows if r[0] == name]
 
-    # 1-3. startup spawn; NEEDS_USER forwarded + logged; untagged only logged; continuation line joins its message
+    # 1-3. startup spawn; NEEDS_USER forwarded + logged; every line is its own message; untagged only logged
     code, rows, slog, out, err, _ = supervise([mk_lead("working")], stdin="just progress\nNEEDS_USER: need go\nsecond line\n")
     assert code == 0, (out, err)
     run_argv = cmds(rows, "run")[0]
     assert run_argv == ["run", "--bg", "--name", "lead-st", "--cwd", str(srepo.resolve()), "--label", "task=st",
                         "--label", "role=tech-lead", "tech-lead", "BRIEF-X"], run_argv
-    assert cmds(rows, "send") == [["send", "pm1", "sup-st: NEEDS_USER: need go second line"]], rows
-    assert " ROUTINE just progress" in slog and " NEEDS_USER need go second line" in slog, slog
-    assert slog.count("\n") == 3, slog  # SPAWNED + the two messages
+    assert cmds(rows, "send") == [["send", "pm1", "sup-st: NEEDS_USER: need go"]], rows
+    assert all(x in slog for x in (" ROUTINE just progress", " NEEDS_USER need go", " ROUTINE second line")), slog
+    assert slog.count("\n") == 4, slog  # SPAWNED + the three messages
 
     # 4. ROTATE while the Lead is working: no rotation
     code, rows, slog, out, _, _ = supervise([mk_lead("working")], stdin="ROTATE: cp\n")
@@ -561,10 +561,10 @@ with tempfile.TemporaryDirectory() as tmp:
     code, rows, slog, _, _, _ = supervise([mk_lead("working"), mk_lead("idle")], read="x\nRate limit reached\n")
     assert cmds(rows, "kill") and " FAILOVER lead-st" in slog and str(engbin / "codex") in cmds(rows, "run")[1], (rows, slog)
 
-    # 9. exhausted chain (Lead already on the last engine): NEEDS_USER to the PM, then halted (ROTATE ignored, messages still forwarded)
+    # 9. exhausted chain (Lead already on the last engine): NEEDS_USER to the PM, then halted (messages still forwarded). test stdin is fed before the first tick, so a busy child holds the ROTATE while the quota path runs
     agy_lead = {"argv": [str(engbin / "agy"), "--yolo"]}
     code, rows, slog, _, _, _ = supervise([mk_lead("working", **agy_lead), mk_lead("idle", **agy_lead)], read="usage limit hit\n",
-                                          stdin="NEEDS_USER: still forwarded\nROTATE: cp\n", ls=done)
+                                          stdin="NEEDS_USER: still forwarded\nROTATE: cp\n", ls=kids)
     assert sorted(s[2] for s in cmds(rows, "send")) == sorted(["sup-st: NEEDS_USER: QUOTA_EXHAUSTED for lead-st",
                                                   "sup-st: NEEDS_USER: still forwarded"]), rows
     assert not cmds(rows, "kill") and len(cmds(rows, "run")) == 1, rows
@@ -631,6 +631,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for _ in range(3):
         sup.tick()
     assert sup.halted and len(alerts) == 1 and "HARD-HALT" in alerts[0][1], alerts
+    sup.rotate_pending = True  # halted: a pending rotation must never act
+    reads[:] = [live_lead] * 2
+    sup.tick()
+    sup.tick()
+    assert rotations == [True, False, True], rotations
 
     # S-1: COMPLETE while the Lead is still working: logged once, exit only after it stops working
     code, rows, slog, _, _, _ = supervise([mk_lead("working"), mk_lead("working"), mk_lead("idle")], ticks=0,

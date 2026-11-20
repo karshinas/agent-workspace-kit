@@ -34,7 +34,6 @@ from rotate_worker import clean_boundary, execute_rotate, read_terminal, resume_
 from watch_worker import PROMPT_PATTERNS, QUOTA_PATTERNS, read_terminal_lines  # noqa: E402
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
-QUIET = 1.0  # seconds of silence that end a message (D-1)
 MISSES = 3  # consecutive non-live reads before the Lead counts as dead (a single `hc get` blip must not kill it)
 FINAL = ("done", "idle", "ended", "error")  # any other child state counts as busy
 
@@ -63,7 +62,6 @@ class Supervisor:
         self.interval, self.dry = a.interval, a.dry_run
         self.plan = self.target / "docs" / "task-plans" / self.task
         self.me = "sup-" + self.lead.removeprefix("lead-")
-        self.msg: list | None = None  # [kind, [lines], time of last line]
         self.rotate_pending = False
         self.halted = False
         self.restarts = 0
@@ -176,28 +174,12 @@ class Supervisor:
 
     # ---- messages (D-1) ----
     # shortcut: a tty line holds 4 KB, so a longer report is cut; reports must point to a file (D-1)
-    def feed(self, line: str, now: float) -> None:
+    def feed(self, line: str) -> None:
+        """One non-empty line is one complete message (D-1)."""
         s = line.strip()
         if not s:
             return
-        for tag in ("NEEDS_USER", "ROTATE"):
-            if s.startswith(tag + ":"):
-                self.flush()
-                self.msg = [tag, [s[len(tag) + 1:].strip()], now]
-                return
-        if self.msg and now - self.msg[2] < QUIET:
-            self.msg[1].append(s)
-            self.msg[2] = now
-        else:
-            self.flush()
-            self.msg = ["ROUTINE", [s], now]
-
-    def flush(self) -> None:
-        if not self.msg:
-            return
-        kind, lines, _ = self.msg
-        self.msg = None
-        text = " ".join(lines)
+        kind, text = next(((t, s[len(t) + 1:].strip()) for t in ("NEEDS_USER", "ROTATE") if s.startswith(t + ":")), ("ROUTINE", s))
         self.log(kind, text)
         if kind == "NEEDS_USER":
             self.needs_user(text)
@@ -308,16 +290,10 @@ class Supervisor:
                     buf += data
                     *lines, buf = buf.split(b"\n")
                     for l in lines:
-                        self.feed(l.decode(errors="replace"), now)
-                if self.msg and now - self.msg[2] >= QUIET:
-                    self.flush()
+                        self.feed(l.decode(errors="replace"))
                 if now - last_tick >= self.interval:
                     last_tick, ticks = now, ticks + 1
-                    if max_ticks and ticks > max_ticks:
-                        self.flush()
-                        return 0
-                    if self.tick():
-                        self.flush()
+                    if (max_ticks and ticks > max_ticks) or self.tick():
                         return 0
             except Exception as e:  # noqa: BLE001
                 with contextlib.suppress(Exception):
@@ -326,8 +302,7 @@ class Supervisor:
     def dry_pass(self) -> int:
         if select.select([sys.stdin], [], [], 0.2)[0]:
             for l in os.read(sys.stdin.fileno(), 65536).decode(errors="replace").splitlines():
-                self.feed(l, time.monotonic())
-        self.flush()
+                self.feed(l)
         self.spawn_lead()
         self.tick()
         return 0
