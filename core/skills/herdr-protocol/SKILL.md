@@ -85,11 +85,11 @@ hc send <name> "<answer>"  # steer or answer a worker's question
 At ticket close, after the ticket is DONE and committed, end that ticket's workers. Skip it for BLOCKED or HARD-HALT tickets: keep the terminal for inspection (§8).
 
 ```bash
-for w in dev-<task>-Txx rev-<task>-Txx qa-<task>-Txx; do hc kill "$w"; hc rm "$w"; done 2>/dev/null  # rc 3 = already gone
-hc ls --all --label task=<task>   # Txx's workers must be gone; never touch other tasks' names
+for w in dev-<task>-Txx rev-<task>-Txx qa-<task>-Txx; do hc kill "$w" >/dev/null 2>&1; hc rm "$w" >/dev/null 2>&1; done  # missing names are fine (rc 3); keep the trailing ls as the verdict
+hc ls --all --label task=<task>   # PASS = {"terminals":[]} (Txx's workers gone); anything listed = FAIL, rerun the loop or report
 ```
 
-Not when a worker reports: rework may go back to the same worker. Add any other worker the ticket spawned (e.g. git-sync-<task>) to the list. Never use `hc kill X && hc rm X` here: `hc kill` exits 3 when X is already gone.
+Not when a worker reports: rework may go back to the same worker. Add any other worker the ticket spawned (e.g. git-sync-<task>) to the list. Never use `hc kill X && hc rm X` here: `hc kill` exits 3 when X is already gone. The loop's exit status is not the verdict; read the `hc ls --all` output.
 
 ## 5. Engine failover (`.agents/roles.json`)
 
