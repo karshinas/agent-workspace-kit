@@ -3,6 +3,11 @@ __pycache__/
 .agents/
 .claude/
 
+# Generated codebase maps
+/docs/codebase-map.html
+/docs/codebase-map.json
+/docs/codebase-map.md
+
 # Logs
 log/
 logs/

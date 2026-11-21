@@ -15,6 +15,8 @@ One definition of how agents work together. Workflow skills say *what* to do; th
 hc run --bg --name <worker-name> --label task=<task> --label role=<role> --cwd <repo-path> <role> "<brief>"
 ```
 
+Codex's project `PreToolUse` hook adds `--parent "$HC_TERMINAL_ID"` to Bash `hc run` commands. If the current Codex session is not running inside a Herdr terminal, the hook blocks the dispatch instead of creating an unparented terminal.
+
 - `<role>` is a template in `~/.config/herdr-core/templates/` (`tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`, `interviewer`).
 - **Task-Scoped Terminal Names (Mandatory)**: Name workers `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `interview-<task>`, `dev-<task>-T03`, `rev-<task>-T03`, `qa-<task>-T03`) so concurrent tasks and sessions NEVER collide in Herdr. Keep names within 32 chars (`[a-z0-9-_]`), abbreviating the task slug if necessary.
 - **Labels (`--label`)**: Tag every terminal with `--label task=<task> --label role=<role>`.
