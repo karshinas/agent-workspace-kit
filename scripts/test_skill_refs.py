@@ -55,6 +55,11 @@ BLOCK_OWNERS = [
         {"core/skills/sync-branch/SKILL.md"},
         "Safe worktree removal checklist must only be defined in sync-branch/SKILL.md",
     ),
+    (
+        "### Worker Teardown",
+        {"core/skills/herdr-protocol/SKILL.md"},
+        "Worker teardown loop must only be defined in herdr-protocol/SKILL.md",
+    ),
 ]
 
 

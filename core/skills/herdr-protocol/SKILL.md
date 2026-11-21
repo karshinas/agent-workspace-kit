@@ -80,6 +80,17 @@ hc send <name> "<answer>"  # steer or answer a worker's question
 - If one worker is blocked, independent workers continue.
 - Never claim a check, test or screenshot ran unless the tool actually ran it.
 
+### Worker Teardown
+
+At ticket close, after the ticket is DONE and committed, end that ticket's workers. Skip it for BLOCKED or HARD-HALT tickets: keep the terminal for inspection (§8).
+
+```bash
+for w in dev-<task>-Txx rev-<task>-Txx qa-<task>-Txx; do hc kill "$w"; hc rm "$w"; done 2>/dev/null  # rc 3 = already gone
+hc ls --all --label task=<task>   # Txx's workers must be gone; never touch other tasks' names
+```
+
+Not when a worker reports: rework may go back to the same worker. Add any other worker the ticket spawned (e.g. git-sync-<task>) to the list. Never use `hc kill X && hc rm X` here: `hc kill` exits 3 when X is already gone.
+
 ## 5. Engine failover (`.agents/roles.json`)
 
 Each role has an engine chain (e.g. `claude → agy → codex`) with model and flags configured to handle rate and quota limits.
