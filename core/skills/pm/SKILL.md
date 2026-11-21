@@ -105,6 +105,15 @@ If the request is broad, underspecified, or requires an interactive discovery in
 * **Vaporize Dialogue Tokens**: The user interacts directly with the `interviewer` terminal. When finished, the interviewer writes a concise (~200-token) summary to `docs/task-plans/<task>/clarifications.md`, alerts the PM (`hc send pm ...`), and terminates.
 * PM ingests *only* `clarifications.md`, formulates the Structured Batch Proposal, and presents it for the upfront "go" gate.
 
+### Large Task: Ephemeral Discovery Specialists (`ba`, `architect`)
+Same sidecar pattern as the interviewer, for tasks that are large or need requirements/architecture grounding before the RFC. The PM spawns `ba-<task>` (requirements) and/or `architect-<task>` (architecture + ADR), and the brief MUST contain the PM's own `$HC_TERMINAL_ID`, because the specialist sends its 5-bullet summary there:
+  ```bash
+  hc run --bg --name ba-<task> --label task=<task> --label role=ba ba "Discover requirements for <task>. Write docs/task-plans/<task>/requirements.md. Send your summary to PM terminal $HC_TERMINAL_ID."
+  hc run --bg --name architect-<task> --label task=<task> --label role=architect architect "Design <task>. Write docs/task-plans/<task>/architecture.md + a Proposed ADR. Send your summary to PM terminal $HC_TERMINAL_ID."
+  ```
+* **Verify, then tear down immediately:** confirm each artifact that specialist owns exists on disk (BA: `requirements.md`; architect: `architecture.md` + the Proposed ADR in `docs/adrs/` or `docs/decisions/`), then run `hc kill <name> && hc rm <name>`. Never leave a specialist running into the Go gate.
+* **Relay order:** run the relay *before* the RFC. Fold the findings into the RFC for the "go" gate (requirements, architecture decision, open risks) and into the Tech Lead's brief as input to DDD Step 1.
+
 ---
 
 ## 4. Execution & Herdr Coordination (Post-Approval)
@@ -114,11 +123,17 @@ Once the User confirms ("go", "yes", "proceed", "looks good"):
 ### 1. Execution Routing
 - **Engineering / Multi-Agent Work:** Follow `design-driven-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
   - PM **never writes code directly**.
-  - Dispatch the **Technical Lead** via Herdr CLI with task-scoped name:
+  - Start the **task supervisor**, which spawns and manages the Technical Lead (`<alias>` is the short task slug that keeps names within 32 characters):
     ```bash
-    hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead "Coordinate execution for <task>. Skill: <skill>. Procedure: <procedure>. Report back to PM."
+    hc run --bg --name sup-<alias> --label task=<task> --label role=supervisor --cwd <repo> agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "<lead brief>"
     ```
-  - Supervise reactively with `agentkit watch lead-<task>` and monitor `docs/task-plans/<task>/PROGRESS.md`.
+  - Never run `agentkit watch`, `hc wait` or any loop in the PM session. Answer "what's happening?" at once from `docs/task-plans/<task>/PROGRESS.md`, `tail docs/task-plans/<task>/supervisor.log` and `hc get lead-<alias>`. The supervisor sends the PM only `NEEDS_USER` and `HARD-HALT` lines (and one COMPLETE line on exit).
+  - **Mid-flight steering:**
+    1. Append the user's late input or answer to `docs/task-plans/<task>/clarifications.md` as one dated line.
+    2. Then run `hc send lead-<alias> "USER_STEERING: <summary>"`.
+    3. The same channel carries the Go and answers to `NEEDS_USER`.
+    4. The disk write comes first, so a message that lands during a rotation is not lost.
+  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree. Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then start the supervisor again without `--brief`.
 - **Pre-Code / Analysis Skills** (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`): Run directly, produce artifacts, and report.
 - **Small Single-Agent Work** (`incremental-implementation`, `sync-branch`, `status-update`): Needs no Tech Lead; execute directly after approval.
 

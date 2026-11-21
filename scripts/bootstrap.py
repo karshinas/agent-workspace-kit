@@ -6,13 +6,15 @@ Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--install
        agentkit failover <worker-name> [--target=.]
        agentkit rotate <worker-name> [--task TASK] [--dry-run]
        agentkit watch <worker-name>
+       agentkit supervise <task> --lead <name> --pm <terminal> [--brief "<lead brief>"] [--target .] [--dry-run]
        agentkit doctor
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
 Installs kit skills into <target>/.agents/skills (mirrored as real copies in .claude/skills), the
 roles.json failover matrix, Herdr templates, governance files and the skill inventory,
 then maps the workspace (docs/codebase-map.*) and installs the git hooks that keep the map fresh.
-Project-owned files are never overwritten; --update refreshes kit skills and templates only.
+Project-owned files are never overwritten; --update refreshes kit skills and templates, and also appends
+missing built-in roles and engines to .agents/roles.json without changing existing ones.
 """
 
 from __future__ import annotations
@@ -71,6 +73,8 @@ DEFAULT_ROLE_MODELS = {
         "ticket-analyst": "haiku",
         "interviewer": "haiku",
         "supervisor": "haiku",
+        "ba": "sonnet",
+        "architect": "opus",
     },
     "agy": {
         "pm": "gemini-3.8-flash",
@@ -82,6 +86,8 @@ DEFAULT_ROLE_MODELS = {
         "ticket-analyst": "gemini-3.8-flash",
         "interviewer": "gemini-3.8-flash",
         "supervisor": "gemini-3.8-flash",
+        "ba": "gemini-3.8-flash",
+        "architect": "gemini-3.8-flash",
     },
     "codex": {
         "pm": "tera",
@@ -93,6 +99,8 @@ DEFAULT_ROLE_MODELS = {
         "ticket-analyst": "luna",
         "interviewer": "luna",
         "supervisor": "luna",
+        "ba": "tera",
+        "architect": "tera",
     },
 }
 
@@ -326,6 +334,8 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "ticket-analyst": ["claude", "agy", "codex"],
             "interviewer": ["claude", "agy", "codex"],
             "supervisor": ["claude", "agy", "codex"],
+            "ba": ["claude", "agy", "codex"],
+            "architect": ["claude", "codex", "agy"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = mix_assignments.get(role, ["claude", "agy", "codex"])
@@ -343,6 +353,8 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "ticket-analyst": ["claude", "agy", "codex"],
             "interviewer": ["claude", "agy", "codex"],
             "supervisor": ["claude", "agy", "codex"],
+            "ba": ["claude", "agy", "codex"],
+            "architect": ["claude", "agy", "codex"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["claude", "agy", "codex"])
@@ -360,6 +372,8 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "ticket-analyst": ["agy", "codex", "claude"],
             "interviewer": ["agy", "codex", "claude"],
             "supervisor": ["agy", "codex", "claude"],
+            "ba": ["agy", "codex", "claude"],
+            "architect": ["codex", "agy", "claude"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["codex", "agy", "claude"])
@@ -377,6 +391,8 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "ticket-analyst": ["codex", "claude", "agy"],
             "interviewer": ["codex", "claude", "agy"],
             "supervisor": ["codex", "claude", "agy"],
+            "ba": ["codex", "claude", "agy"],
+            "architect": ["claude", "codex", "agy"],
         }
         for role, cfg in roles.get("roles", {}).items():
             order = pair_assignments.get(role, ["claude", "codex", "agy"])
@@ -610,6 +626,30 @@ def update_governance_rules(target: Path) -> None:
                     print("      GEMINI.md: updated Antigravity notes")
         except OSError:
             pass
+def install_codex_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None:
+    """Install/update the Codex hook while preserving unrelated project hooks."""
+    try:
+        data = json.loads((hooks_file if hooks_file.exists() else source).read_text())
+    except (OSError, ValueError):
+        return
+
+    command = f"python3 {shlex.quote(str(hook_script.resolve()))}"
+    events = data.setdefault("hooks", {})
+    pre_tool = events.setdefault("PreToolUse", [])
+    for entry in pre_tool:
+        if isinstance(entry, dict):
+            entry["hooks"] = [
+                hook for hook in entry.get("hooks", [])
+                if not (isinstance(hook, dict) and "herdr_hook.py" in str(hook.get("command", "")))
+            ]
+    pre_tool[:] = [entry for entry in pre_tool
+                   if not (isinstance(entry, dict) and "hooks" in entry and not entry["hooks"])]
+    pre_tool.append({
+        "matcher": "^Bash$",
+        "hooks": [{"type": "command", "command": command, "timeout": 10}],
+    })
+    hooks_file.parent.mkdir(parents=True, exist_ok=True)
+    hooks_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
 def configure_claude_permissions(claude_dir: Path) -> None:
@@ -652,6 +692,26 @@ def configure_claude_permissions(claude_dir: Path) -> None:
     settings_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def merge_builtin_roles(roles_path: Path) -> list[str] | None:
+    """Append built-in roles/engines the project's roles.json lacks. Never alters existing keys.
+    Returns the added names (empty = nothing to do), or None if the file is unreadable (left untouched)."""
+    try:
+        mine = json.loads(roles_path.read_text())
+        builtin = json.loads((CORE_CONFIG / "roles.json").read_text())
+        if not isinstance(mine, dict) or not all(isinstance(mine.setdefault(k, {}), dict) for k in ("roles", "engines")):
+            raise ValueError("unexpected shape")
+    except (OSError, ValueError) as e:
+        print(f"      WARNING: .agents/roles.json left untouched, cannot merge built-in roles: {e}")
+        return None
+    added = [f"{k[:-1]}:{n}" if k == "engines" else n for k in ("roles", "engines") for n in builtin.get(k, {}) if n not in mine[k]]
+    for k in ("roles", "engines"):
+        for n, v in builtin.get(k, {}).items():
+            mine[k].setdefault(n, v)
+    if added:
+        roles_path.write_text(json.dumps(mine, indent=2) + "\n")
+    return added
+
+
 def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = False, preset: str | None = None, pre_commit_checks: bool = False) -> None:
     if not target.is_dir():
         sys.exit(f"Error: target directory '{target}' does not exist.")
@@ -664,6 +724,9 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     print(f"      {'monorepo':<11}: {'yes' if stack['monorepo'] else 'no'} · package manager: {stack['package_manager'] or '-'}")
 
     roles_path = target / ".agents" / "roles.json"
+    merge_note = None
+    if update and roles_path.exists() and (added := merge_builtin_roles(roles_path)) is not None:
+        merge_note = f"roles.json: added {', '.join(added)}" if added else "roles.json: up to date"
     roles_source = ".agents/roles.json" if roles_path.exists() else "core/config/roles.json"
     try:
         template_roles = json.loads(roles_path.read_text()) if roles_path.exists() else json.loads((CORE_CONFIG / "roles.json").read_text())
@@ -736,7 +799,7 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
         install_tree(CORE_REFERENCES, claude_refs, update)
 
     roles = target / ".agents" / "roles.json"
-    state = "kept (project-owned)" if roles.exists() else "created"
+    state = (merge_note or "kept (project-owned)") if roles.exists() else "created"
     if state == "created":
         shutil.copy2(CORE_CONFIG / "roles.json", roles)
 
@@ -749,7 +812,11 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     hook_state = "kept (project-owned)" if hooks_file.exists() else "created"
     install_agy_hooks(hooks_file, CORE_CONFIG / "hooks.json", hook_script)
 
-    print(f"[5/7] Failover matrix: .agents/roles.json {state} · hooks: {hook_state}")
+    codex_hooks_file = target / ".codex" / "hooks.json"
+    codex_hook_state = "kept (project-owned)" if codex_hooks_file.exists() else "created"
+    install_codex_hooks(codex_hooks_file, CORE_CONFIG / "codex_hooks.json", hook_script)
+
+    print(f"[5/7] Failover matrix: .agents/roles.json {state} · AGY hooks: {hook_state} · Codex hooks: {codex_hook_state}")
 
     ensure_gitignore_entries(target, [".worktrees/", "docs/task-plans/"])
 
@@ -878,6 +945,10 @@ if __name__ == "__main__":
     if raw_args and raw_args[0] == "watch":
         watch_script = KIT_ROOT / "scripts" / "watch_worker.py"
         res = subprocess.run([sys.executable, str(watch_script), *raw_args[1:]])
+        sys.exit(res.returncode)
+    if raw_args and raw_args[0] == "supervise":
+        supervise_script = KIT_ROOT / "scripts" / "supervise_task.py"
+        res = subprocess.run([sys.executable, str(supervise_script), *raw_args[1:]])
         sys.exit(res.returncode)
     if raw_args and raw_args[0] in ("voice", "voice-prompt"):
         voice_script = KIT_ROOT / "scripts" / "voice_prompt.py"
