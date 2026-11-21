@@ -15,8 +15,8 @@ BOOTSTRAP = Path(__file__).resolve().parent / "bootstrap.py"
 FAILOVER = Path(__file__).resolve().parent / "failover.py"
 
 
-def run(target: Path, home: Path, *flags: str, input_text: str = "") -> str:
-    env = {**os.environ, "HOME": str(home)}
+def run(target: Path, home: Path, *flags: str, input_text: str = "", path: str = "") -> str:
+    env = {**os.environ, "HOME": str(home), **({"PATH": path} if path else {})}
     return subprocess.run([sys.executable, str(BOOTSTRAP), str(target), *flags],
                           env=env, capture_output=True, text=True, input=input_text, check=True).stdout
 
@@ -36,7 +36,25 @@ with tempfile.TemporaryDirectory() as tmp:
     (proj / "package.json").write_text(json.dumps({"scripts": {"lint": "x", "test": "x"}, "dependencies": {"next": "1"}}))
     (proj / "pnpm-lock.yaml").write_text("")
 
-    run(proj, home)
+    # Hermetic PATH: stub engine CLIs so the installed-engine set is fixed regardless of the host.
+    stub_bin = tmp / "stubbin"
+    stub_bin.mkdir()
+    for b in ("claude", "agy", "codex"):
+        (stub_bin / b).write_text("#!/bin/sh\nexit 0\n")
+        (stub_bin / b).chmod(0o755)
+    stub_path = f"{stub_bin}:{Path(sys.executable).parent}:/usr/bin:/bin"
+
+    def tpl_cmd(h: Path, role: str) -> str:
+        return next(l for l in (h / ".config" / "herdr-core" / "templates" / f"{role}.md").read_text().splitlines() if l.startswith("command:"))
+
+    def want_cmd(roles: dict, role: str) -> str:
+        # All stub engines are installed, so the first chain entry whose engine defines a bin wins.
+        c = next(c for c in roles["roles"][role]["chain"] if roles["engines"][c["engine"]].get("bin"))
+        eff, e = roles["roles"][role]["effort"], roles["engines"][c["engine"]]
+        return "command: " + shlex.join([e["bin"], *e["base_flags"], e["model_flag"], c["model"],
+                                         *(shlex.split(e["effort_flag"].replace("{effort}", eff)) if "{effort}" in e["effort_flag"] else (e["effort_flag"], eff))])
+
+    run(proj, home, path=stub_path)
     agents_md = (proj / "AGENTS.md").read_text()
     assert "`develop`" in agents_md, "base branch from origin/HEAD"
     assert "pnpm lint && pnpm test" in agents_md, "check commands from package.json"
@@ -53,6 +71,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "command: " in pm_template and not pm_template.startswith("command: None"), "herdr template command dynamically resolved"
     interviewer_template = (home / ".config" / "herdr-core" / "templates" / "interviewer.md").read_text()
     assert "command: " in interviewer_template and not interviewer_template.startswith("command: None"), "interviewer template command dynamically resolved"
+    fresh_roles = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
+    for r, flags in (("ba", "--model sonnet --effort high"), ("architect", "--model opus --effort high")):
+        assert tpl_cmd(home, r) == f"command: claude --dangerously-skip-permissions {flags}", f"{r} template command"
+        assert tpl_cmd(home, r) == want_cmd(fresh_roles, r), f"{r} template matches roles.json"
     assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
     assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
     assert ">>> check-commands >>>" not in (proj / ".git" / "hooks" / "pre-commit").read_text(), "check hook is opt-in"
@@ -65,6 +87,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (proj / ".agents" / "skills" / "verify-ui").exists(), "UI skills kept when there is a frontend"
     assert (proj / ".agents" / "hooks.json").exists(), "hooks.json installed"
     assert (proj / ".agents" / "scripts" / "herdr_hook.py").is_file() and os.access(proj / ".agents" / "scripts" / "herdr_hook.py", os.X_OK), "herdr_hook executable"
+    codex_hooks = json.loads((proj / ".codex" / "hooks.json").read_text())
+    assert any("/.agents/scripts/herdr_hook.py" in h.get("command", "")
+               for group in codex_hooks["hooks"]["PreToolUse"] for h in group["hooks"]), "Codex Herdr hook installed"
     claude_settings = json.loads((proj / ".claude" / "settings.json").read_text())
     assert "Bash(hc *)" in claude_settings["permissions"]["allow"], "claude settings allow hc"
     assert "Bash(hc wait*)" in claude_settings["permissions"]["deny"], "claude settings deny hc wait"
@@ -134,6 +159,24 @@ with tempfile.TemporaryDirectory() as tmp:
     cmds = [h["command"] for h in json.loads(old.read_text())["a"]["PreToolUse"][0]["hooks"]]
     assert cmds == [f"python3 {shlex.quote(str(script.resolve()))}", "echo mine"], cmds
 
+    codex_dir = tmp / "codex_hooks"
+    codex_dir.mkdir()
+    codex_script = codex_dir / ".agents" / "scripts" / "herdr_hook.py"
+    codex_config = BOOTSTRAP.parent.parent / "core" / "config" / "codex_hooks.json"
+    codex_hooks_path = codex_dir / ".codex" / "hooks.json"
+    codex_hooks_path.parent.mkdir()
+    foreign_codex = {"matcher": "^Bash$", "hooks": [{"type": "command", "command": "echo foreign"}]}
+    codex_hooks_path.write_text(json.dumps({"hooks": {"PreToolUse": [foreign_codex]}}))
+    from bootstrap import install_codex_hooks
+    for _ in range(2):
+        install_codex_hooks(codex_hooks_path, codex_config, codex_script)
+    codex_installed = json.loads(codex_hooks_path.read_text())["hooks"]["PreToolUse"]
+    assert foreign_codex in codex_installed, "Codex installer preserves foreign hooks"
+    herdr_entries = [entry for entry in codex_installed if any(
+        "herdr_hook.py" in hook.get("command", "") for hook in entry.get("hooks", [])
+    )]
+    assert len(herdr_entries) == 1, "Codex installer deduplicates Herdr hook"
+
     # T-09: effort_flag template vs plain flag
     from failover import build_command
     from bootstrap import template_command
@@ -157,6 +200,27 @@ with tempfile.TemporaryDirectory() as tmp:
             check=True
         ).stdout.strip()
         return json.loads(out) if out else {}
+
+    # Codex hook ensures Bash dispatches retain the current Herdr parent.
+    codex_input = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": "hc run --bg --name dev-demo developer 'brief'"}}
+    hook_env = {**os.environ, "HC_TERMINAL_ID": "lead-demo"}
+    out = subprocess.run([sys.executable, str(hook_script_path)], input=json.dumps(codex_input),
+                         capture_output=True, text=True, check=True, env=hook_env).stdout.strip()
+    codex_result = json.loads(out)
+    updated = codex_result["hookSpecificOutput"]["updatedInput"]["command"]
+    assert "hc run --parent \"$HC_TERMINAL_ID\" --bg" in updated, "Codex hook adds explicit Herdr parent"
+
+    explicit_parent = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                       "tool_input": {"command": "hc run --parent lead-explicit --bg --name dev-demo developer 'brief'"}}
+    out = subprocess.run([sys.executable, str(hook_script_path)], input=json.dumps(explicit_parent),
+                         capture_output=True, text=True, check=True, env=hook_env).stdout.strip()
+    assert (json.loads(out) if out else {}) == {}, "Codex hook leaves explicit Herdr parent unchanged"
+
+    hook_env.pop("HC_TERMINAL_ID", None)
+    out = subprocess.run([sys.executable, str(hook_script_path)], input=json.dumps(codex_input),
+                         capture_output=True, text=True, check=True, env=hook_env).stdout.strip()
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny", "Codex hook blocks detached Herdr dispatch"
 
     # Claude shape tests
     res = run_hook({"tool_name": "Bash", "tool_input": {"command": "hc wait worker"}})
@@ -727,6 +791,36 @@ with tempfile.TemporaryDirectory() as tmp:
     assert skill.read_text() != "local edit", "--update refreshes kit skills"
     assert (proj / "AGENTS.md").read_text() == "project-owned", "--update never touches project files"
 
+    # R-1: --update appends missing built-in roles/engines to an existing roles.json
+    mig = tmp / "mig"
+    mig.mkdir()
+    builtin = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
+    custom = {"engines": {"claude": {"cmd": "mine"}},
+              "roles": {"developer": {"chain": [{"engine": "codex", "model": "custom"}]}}}
+    mig_roles = mig / ".agents" / "roles.json"
+    mig_roles.parent.mkdir()
+    mig_roles.write_text(json.dumps(custom))
+    raw = mig_roles.read_bytes()
+    run(mig, home)
+    assert mig_roles.read_bytes() == raw, "no --update leaves roles.json byte-identical"
+    out = run(mig, home, "--update")
+    merged = json.loads(mig_roles.read_text())
+    assert "roles.json: added" in out and "ba" in out and "architect" in out
+    assert "ba" in merged["roles"] and "architect" in merged["roles"], "--update adds missing built-in roles"
+    assert merged["roles"]["developer"] == custom["roles"]["developer"], "existing role unchanged"
+    assert merged["engines"]["claude"] == {"cmd": "mine"} and "agy" in merged["engines"], "engines merged additively"
+    assert list(merged["roles"])[0] == "developer", "existing order kept"
+    after = mig_roles.read_bytes()
+    assert "up to date" in run(mig, home, "--update") and mig_roles.read_bytes() == after, "second --update changes nothing"
+    home2 = tmp / "home2"
+    home2.mkdir()
+    run(mig, home2, "--update", path=stub_path)
+    for r in ("ba", "architect"):
+        assert tpl_cmd(home2, r) == want_cmd(merged, r), f"R-1 merged {r} feeds template command"
+    mig_roles.write_text("{not json")
+    bad = mig_roles.read_bytes()
+    assert "WARNING" in run(mig, home, "--update") and mig_roles.read_bytes() == bad, "malformed roles.json untouched"
+
     tier2 = proj / ".agents" / "skills" / "web-rules"
     tier2.mkdir()
     (tier2 / "SKILL.md").write_text("---\nname: web-rules\ndescription: Rules: bad yaml\n---\n")
@@ -746,5 +840,31 @@ sys.path.insert(0, str(BOOTSTRAP.parent))
 from bootstrap import CORE_SKILLS, frontmatter_problem  # noqa: E402
 bad = {p.name: frontmatter_problem(p) for p in CORE_SKILLS.iterdir() if p.is_dir() and frontmatter_problem(p)}
 assert not bad, bad
+
+import copy  # noqa: E402
+import failover, rotate_worker  # noqa: E402
+from bootstrap import apply_profile  # noqa: E402
+
+core_roles = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
+want = {"ba": ["claude/sonnet", "agy/gemini-3.8-flash", "codex/tera"],
+        "architect": ["claude/opus", "codex/tera", "agy/gemini-3.8-flash"]}
+for r, w in want.items():
+    cfg = core_roles["roles"][r]
+    assert [f"{c['engine']}/{c['model']}" for c in cfg["chain"]] == w and cfg["effort"] == "high", f"core {r} chain"
+for preset in ("all-claude", "all-agy", "all-codex", "mix", "balanced", "claude-agy", "agy-codex", "claude-codex"):
+    applied = apply_profile(copy.deepcopy(core_roles), preset)
+    for r in want:
+        chain = applied["roles"][r]["chain"]
+        assert len({c["engine"] for c in chain}) == 3 and all(c["model"] for c in chain), f"{preset}/{r} chain"
+for p_, first in (("all-claude", "claude"), ("all-agy", "agy"), ("all-codex", "codex")):
+    a = apply_profile(copy.deepcopy(core_roles), p_)
+    assert all(c["chain"][0]["engine"] == first for c in a["roles"].values()), f"{p_} first engine"
+assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "mix")["roles"]["architect"]["chain"]] == ["claude", "codex", "agy"], "mix architect order"
+assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "claude-codex")["roles"]["ba"]["chain"]] == ["codex", "claude", "agy"], "claude-codex ba order"
+
+for mod in (failover, rotate_worker):
+    for name, role in {"ba-x": "ba", "architect-x": "architect", "rev-x": "reviewer", "interview-x": "interviewer",
+                       "dev-x": "developer", "lead-x": "tech-lead", "qa-x": "qa", "pm": "pm"}.items():
+        assert mod.infer_role(name) == role, f"{mod.__name__}.infer_role({name!r})"
 
 print("bootstrap self-check: OK")

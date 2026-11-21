@@ -45,6 +45,8 @@ For big tasks, run the code trace and the design walk as two parallel analysis w
 
 **Ambiguity or missing capability** → Tech Lead sends `NEEDS_USER:` to its parent (forwarded to the PM) → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "..."`) or asks ONE targeted question if minor. Do not assume.
 
+For large tasks the PM also runs the ephemeral `ba` / `architect` discovery relay (see `pm` §3): it runs the relay *before* the RFC, spawns them, verifies each artifact that specialist owns (BA: `requirements.md`; architect: `architecture.md` + the Proposed ADR), tears them down, and puts the findings both into the RFC for the Go gate and into the Tech Lead's brief as input to this step.
+
 ## Step 2 · Plan as tickets & execution phases
 
 Write `03-implementation-plan.md` (use `planning-and-task-breakdown` for slicing):
@@ -107,8 +109,11 @@ The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handsh
 2. Run full check commands in every app.
 3. Spawn `qa` for end-to-end (`verify-ui`): real backend, persist data, zero console/network errors. Output: `e2e-verification.md` + screenshots.
 4. Final validation: all worker handoffs verified; citations backed by evidence.
-   - If `docs/codebase-map.md` shows **Needs review**, run `agent-architect` refresh and `--ack`.
-5. ⛔ PM shows design vs live screenshots and check results, and waits for **"Approved"**.
+5. **3-pillar stewardship** (Tech Lead owns 1–2, Tech Lead / PM own 3):
+   1. **Codebase Map:** if `docs/codebase-map.md` shows **Needs review**, run `agent-architect --refresh` and `MAP --ack`.
+   2. **Knowledge Bank:** move the task's ADR from `Proposed` to `Accepted` in the project ADR folder (`docs/adrs/`, or `docs/decisions/` if that is the one in use), recording implementation lessons learned.
+   3. **Rule Book:** update `AGENTS.md` / `CONSTRAINTS.md` if tools, check commands, dependencies or conventions changed.
+6. ⛔ PM shows design vs live screenshots and check results, and waits for **"Approved"**.
 
 ## Step 6 · Ship (only after sign-off)
 
@@ -116,6 +121,7 @@ Follow `git-workflow-and-versioning` (+ `sync-branch`) to merge base branch and 
 1. `git-sync`: tidy local commits; run `sync-branch` (merge latest base branch, no migration conflicts, checks green).
 2. Ask before pushing. Then `git push -u origin feature/<task>` and open PR to base branch.
 3. Set `PROGRESS.md` → `Status: COMPLETE — <date>`.
+   The Step 5 pillar updates (ADR → Accepted, map ack, AGENTS.md/CONSTRAINTS.md changes) ship in this same PR.
 4. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
 
 ## Hard rules
