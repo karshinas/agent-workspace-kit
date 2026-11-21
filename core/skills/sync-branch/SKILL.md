@@ -47,7 +47,7 @@ Run from the main repo root, after every terminal of the task is gone.
 2. `git -C .worktrees/<task> status --porcelain --ignored` is empty. If anything is listed (especially `docs/task-plans/`), stop and report it. Never delete it (`git worktree remove` silently deletes ignored files).
 3. `git -C .worktrees/<task> fetch --prune`, then `git -C .worktrees/<task> log HEAD --not --remotes` prints nothing. If it prints commits (a squash-merged PR does: the user decides, never `-D`), or the command errors, stop and report.
 4. `git worktree remove .worktrees/<task>` (never `--force`), then `git worktree prune`, then `git worktree list`.
-5. Only after the user reports the PR merged: `git branch -d feature/<task>` (never `-D`).
+5. Only after the user reports the PR merged: `git branch -d feature/<task>` (never `-D`). If it refuses (`not fully merged`: the merge is not in your current HEAD, e.g. a squash merge or a stale local `<base>`), stop and report. Never switch branches in the main checkout to make it pass.
 
 ## 3. After a clean merge
 
