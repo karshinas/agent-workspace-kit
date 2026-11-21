@@ -205,14 +205,14 @@ with tempfile.TemporaryDirectory() as tmp:
 
     (proj / "test_file.txt").write_text("hello")
     git(proj, "add", "test_file.txt")
-    commit_res = subprocess.run(["git", "-C", str(proj), "commit", "-m", "should fail check"],
+    commit_res = subprocess.run(["git", "-C", str(proj), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "should fail check"],
                                 capture_output=True, text=True)
     assert commit_res.returncode != 0, "failing check blocks git commit"
     assert "Pre-commit check commands failed" in commit_res.stderr
 
     (proj / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Check commands (must pass before any commit) | `python3 -c 'import sys; sys.exit(0)'` |\n")
     run(proj, home, "--pre-commit-checks")
-    commit_res = subprocess.run(["git", "-C", str(proj), "commit", "-m", "should pass check"],
+    commit_res = subprocess.run(["git", "-C", str(proj), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "should pass check"],
                                 capture_output=True, text=True)
     assert commit_res.returncode == 0, "passing check allows git commit"
 
