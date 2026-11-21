@@ -1060,5 +1060,29 @@ with tempfile.TemporaryDirectory() as _sc_tmp:
     # (i) no sidecars -> PASS
     rc, out, log = sidecars([], [])
     assert rc == 0 and out.strip() == "PASS" and not muts(log), (rc, out, log)
+# T-03: a roles.json with `"roles": null` must not crash bootstrap or be rewritten; failover exit codes propagate.
+with tempfile.TemporaryDirectory() as t3:
+    t3 = Path(t3)
+    h3, p3 = t3 / "home", t3 / "proj"
+    h3.mkdir()
+    p3.mkdir()
+    git(p3, "init", "-q")
+    (p3 / ".agents").mkdir()
+    rj = p3 / ".agents" / "roles.json"
+    for bad, msg in (('{"roles": null, "engines": {}}', "unexpected shape"), ("{", "invalid JSON")):
+        rj.write_text(bad)
+        for flags in ((), ("--update",), ("--preset", "all-claude")):
+            out3 = run(p3, h3, *flags)
+            assert msg in out3 and rj.read_bytes() == bad.encode(), f"{bad!r} {flags}"
+    assert "--configure/--preset skipped" in out3, "preset skip note"
+    pb3 = t3 / "pybin"
+    pb3.mkdir()
+    (pb3 / "python3").symlink_to(sys.executable)
+    empty3 = t3 / "empty"
+    empty3.mkdir()
+    res3 = subprocess.run([sys.executable, str(BOOTSTRAP), "failover", "dev-x", "--target", str(empty3)],
+                          env={**os.environ, "HOME": str(h3), "PATH": str(pb3)}, capture_output=True, text=True)
+    assert res3.returncode == 1 and "none of the configured engine binaries" in res3.stdout, \
+        f"agentkit failover must propagate failover.py's exit code 1, got {res3.returncode}: {res3.stdout}{res3.stderr}"
 
 print("bootstrap self-check: OK")

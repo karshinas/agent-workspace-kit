@@ -753,10 +753,18 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     if update and roles_path.exists() and (added := merge_builtin_roles(roles_path)) is not None:
         merge_note = f"roles.json: added {', '.join(added)}" if added else "roles.json: up to date"
     roles_source = ".agents/roles.json" if roles_path.exists() else "core/config/roles.json"
+    bad_shape = False
+    skip_note = "; --configure/--preset skipped, fix the file first" if configure or preset else ""
     try:
         template_roles = json.loads(roles_path.read_text()) if roles_path.exists() else json.loads((CORE_CONFIG / "roles.json").read_text())
-    except (OSError, ValueError):
+        if not isinstance(template_roles, dict) or not all(isinstance(template_roles.get(k, {}), dict) for k in ("roles", "engines")):
+            print(f"      WARNING: .agents/roles.json left untouched: unexpected shape (expected objects for roles and engines){skip_note}")
+            template_roles, bad_shape = {}, True
+    except (OSError, ValueError) as e:
         template_roles = {}
+        if roles_path.exists():
+            print(f"      WARNING: .agents/roles.json left untouched: invalid JSON ({e}){skip_note}")
+            bad_shape = True
     if not configure and not preset and sys.stdin.isatty() and not update and not roles_path.exists():
         try:
             ans = input("Configure preferred CLI engines & models per role? [y/N]: ").strip().lower()
@@ -765,7 +773,7 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
         except (EOFError, KeyboardInterrupt):
             pass
 
-    if configure or preset:
+    if (configure or preset) and not bad_shape:
         template_roles = configure_roles(template_roles, preset=preset)
         roles_path.parent.mkdir(parents=True, exist_ok=True)
         roles_path.write_text(json.dumps(template_roles, indent=2) + "\n")
@@ -1041,8 +1049,8 @@ if __name__ == "__main__":
         sys.exit(0)
     if raw_args and raw_args[0] == "failover":
         failover_script = KIT_ROOT / "scripts" / "failover.py"
-        subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])
-        sys.exit(0)
+        res = subprocess.run([sys.executable, str(failover_script), *raw_args[1:]])
+        sys.exit(res.returncode)
     if raw_args and raw_args[0] == "rotate":
         rotate_script = KIT_ROOT / "scripts" / "rotate_worker.py"
         res = subprocess.run([sys.executable, str(rotate_script), *raw_args[1:]])
