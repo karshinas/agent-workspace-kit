@@ -23,6 +23,7 @@ Codex's project `PreToolUse` hook adds `--parent "$HC_TERMINAL_ID"` to Bash `hc 
 - **Zero Cross-Task Interference**: Agents and coordinators are strictly forbidden from inspecting, sending input to, modifying, or killing terminals that belong to another task slug. You only manage terminals matching your own active task.
 - **Working Tree Isolation (`--cwd`)**: When concurrent tasks exist, run `git-sync` with a dedicated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`). Set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.
 - **Targeted Staging (Ban `git add .` / `git commit -a`)**: Workers must stage only the specific files modified within their ticket's scope (`git add <file1> <file2>`). Running blanket `git add .`, `git add -A`, or `git commit -a` is strictly forbidden to prevent accidental inclusion of untracked files or other workers' changes.
+- **Supervisor:** the PM starts `sup-<alias>` (`agentkit supervise`), which spawns `lead-<alias>` as its child, so the Lead's parent is the supervisor, not the PM. Workers stay children of the Lead.
 - Only if `hc` is missing (`command -v hc` is empty) may you use the engine's native subagent tool, with the same brief and handoff rules.
 - Spawn agents only when parallel work saves time; a one-file change needs no team. Never let two workers edit the same file at once.
 - **Never silently substitute or take over worker roles & Zero assumptions:** If worker dispatch fails (sandbox permissions, socket/daemon errors, offline server), you must **never** silently execute the worker's role or tasks yourself, and never assume the user wants you to bypass Herdr. If the Herdr daemon is stopped (`server stopped`), STOP IMMEDIATELY, report that Herdr is offline, and instruct the user to run `herdr` or `hc server start`. Only proceed with direct execution if the user explicitly gives approval.
@@ -39,7 +40,7 @@ Workers have no access to your conversation. Every brief states:
 6. **Done when:** the acceptance criteria.
 7. **Scope:** the only files/dirs it may touch (from `AGENTS.md` → Ownership); what it must not touch.
 
-Also tell it: *print `DONE: <sub-task>` after each sub-task, and report with `hc send $HC_TERMINAL_ID "<worker>: <status>"`.*
+Also tell it: *print `DONE: <sub-task>` after each sub-task, and report with `hc send $HC_TERMINAL_ID "<worker>: <status>"`.* (not in a Lead brief given to `agentkit supervise --brief`: the Lead reports to its parent).
 
 ## 3. Handoff file (written before a worker reports done)
 
@@ -103,7 +104,7 @@ Each role has an engine chain (e.g. `claude → agy → codex`) with model and f
 Any engine, any session, triggered by `"<task> + <workflow skill>"`:
 
 1. Read `docs/task-plans/<task>/PROGRESS.md`: which tickets are DONE / IN-PROGRESS / TODO.
-2. Read the plan and the latest handoffs in that folder.
+2. Read the plan, `clarifications.md`, and the latest handoffs in that folder.
 3. `git status`, `git diff`, `git log -5`: what was written before the last session stopped.
 4. Announce: *"Resuming <task>: T-01..T-02 done; T-03 in progress (steps 1–2 ticked, uncommitted changes in <files>). Continuing from step 3."*
 5. Continue from the **first unticked box**. Never redo ticked steps.
@@ -115,6 +116,7 @@ Any engine, any session, triggered by `"<task> + <workflow skill>"`:
 ```markdown
 # Progress — <task>
 Branch: <branch> · Snapshot: <sha> · Status: IN-PROGRESS | COMPLETE
+Alias: <alias> · Gate: <AWAITING GO | GO date>
 | ID | Title | Layer | Depends | Status | Done |
 |----|-------|-------|---------|--------|------|
 | T-01 | … | Backend | — | TODO | |
@@ -129,12 +131,13 @@ Done: … · Checks: lint ✓ typecheck ✓ test ✓ · Notes for next agent: �
 ```
 
 - Only the coordinator (Tech Lead / Lead) edits it. Tick each box **as soon as it's verified**, never in a batch at the end.
+- The Lead sets `Gate: GO <date>` when the Go arrives as `USER_STEERING`.
 - Once approved, the ticket list is locked: only statuses, ticks and run-log entries change. A scope change goes back to the user.
 - Statuses: `TODO`, `IN-PROGRESS`, `BLOCKED (<why>)`, `DONE`, `SKIPPED` (deferred placeholders).
 
 ## 8. Lead Context Checkpointing & Rotation
 
-As the Technical Lead supervises multi-ticket execution across phases, accumulated tool outputs, worker transcripts, and status checks inevitably bloat the coordinator's context window. To maintain peak reasoning quality and prevent memory saturation without losing state, the Lead rotates its context at clean execution boundaries (follow `context-engineering` for context cliff principles; this section defines the `agentkit rotate` mechanics).
+As the Technical Lead supervises multi-ticket execution across phases, accumulated tool outputs, worker transcripts, and status checks inevitably bloat the coordinator's context window. To maintain peak reasoning quality and prevent memory saturation without losing state, the Lead rotates its context at clean execution boundaries (follow `context-engineering` for context cliff principles; this section defines the rotation handshake with the supervisor).
 
 ### When to Rotate (Threshold Triggers)
 - **Phase Boundaries**: After all tickets in an execution phase (e.g. Phase 1) are complete and verified.
@@ -146,16 +149,13 @@ Before rotation, the current Lead MUST:
 1. Ensure the active ticket's checkboxes in `docs/task-plans/<task>/PROGRESS.md` are all ticked (`[x]`).
 2. Mark the ticket status as `DONE` and flush the run-log entry with mandatory **Notes for next agent**.
 3. Verify git status is committed or clean: no uncommitted code edits from finished tickets.
-4. Notify the PM or trigger rotation via `agentkit rotate`:
-   ```bash
-   agentkit rotate <lead-worker-name> --task <task>
-   ```
+4. Send `ROTATE: <reason>` to your parent and end your turn. The supervisor rotates you when you and your workers are idle. If it replies `SUPERVISOR: rotation refused: <reason>`, fix the cause (usually uncommitted work) and send `ROTATE:` again. Never run `agentkit rotate` or `agentkit failover` on yourself.
 
 ### Hard-Halt Fail-Safe
-If a cold resume fails (e.g., corrupted plan file, unresolvable syntax error in `PROGRESS.md`, or failure of the newly spawned Lead terminal to start):
-1. **Never Silently Loop**: The system must NOT repeatedly retry or restart in a loop.
-2. **Terminal Preservation**: The failed terminal is preserved intact (never killed or erased) for inspection.
-3. **Hard Alert to PM**: An immediate notification is sent to the PM terminal (`hc send pm "HARD-HALT: <reason>"`) and printed to stderr. Human or PM intervention is required before proceeding.
+If a cold resume or restart fails (e.g., the Lead dies again after a restart, failed rotation or failover, corrupted plan file, unresolvable syntax error in `PROGRESS.md`, or the new Lead terminal fails to start):
+1. **Never Silently Loop**: The supervisor sends `HARD-HALT: <reason>` to the PM, logs it, and never retries.
+2. **Keeps running**: The supervisor keeps running (log and forward only) and does not exit, so the rest of the task tree and all on-disk state survive for inspection.
+3. **Human or PM intervention** is required before proceeding.
 
 ## Common Rationalizations
 

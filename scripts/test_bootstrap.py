@@ -4,9 +4,11 @@
 import json
 import shlex
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 BOOTSTRAP = Path(__file__).resolve().parent / "bootstrap.py"
@@ -328,6 +330,439 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Initiating context rotation for worker 'tech-lead' (Role: tech-lead)" in rotate_out
     assert "[DRY-RUN] Context rotation simulation" in rotate_out
     assert "Hard-Halt Fail-Safe       : Armed" in rotate_out
+
+    # Rotate with a fake `hc` first on PATH (logs argv, serves canned `get --json`); the real hc is never called
+    ROTATE = Path(__file__).resolve().parent / "rotate_worker.py"
+    fake = tmp / "fakehc"
+    fake.mkdir()
+    (fake / "hc").write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        "d = os.environ['FAKE_HC_DIR']\n"
+        "open(d + '/log', 'a').write('\\t'.join(sys.argv[1:]) + '\\n')\n"
+        "if sys.argv[1] == 'get':\n"
+        "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
+        "    sys.stdout.write(open(d + '/get.json').read())\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(1)\n"
+    )
+    (fake / "hc").chmod(0o755)
+
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, hc_id=None):
+        """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
+        state = tmp / "fakestate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        if old is not None:
+            (state / "get.json").write_text(json.dumps(old))
+        if run_fails:
+            (state / "run_fails").write_text("")
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
+        env.pop("HC_TERMINAL_ID", None)
+        if hc_id:
+            env["HC_TERMINAL_ID"] = hc_id
+        res = subprocess.run([sys.executable, str(ROTATE), "lead-tk", "--task", "tk", "--target", str(repo), *args],
+                             env=env, capture_output=True, text=True)
+        log = state / "log"
+        return res.returncode, [l.split("\t") for l in log.read_text().splitlines()] if log.exists() else [], res.stdout, res.stderr
+
+    rrepo = tmp / "rrepo"
+    (rrepo / "docs" / "task-plans" / "tk").mkdir(parents=True)
+    (rrepo / "docs" / "task-plans" / "tk" / "PROGRESS.md").write_text("Gate: AWAITING GO\n")
+    git(rrepo, "init", "-q")
+    git(rrepo, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
+    git(rrepo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    canned = {"cwd": "/old/cwd", "parent": "t142",
+              "labels": {"task": "tk", "role": "tech-lead", "herdr.seen": "1", "where": "x"}}
+
+    # 1. parent, cwd and task/role labels carried from `hc get`; herdr.* / where dropped
+    code, log, out, _ = rotate(rrepo, old=canned)
+    assert code == 0, out
+    run_argv = next(l for l in log if l[0] == "run")
+    assert run_argv[:5] == ["run", "--bg", "--name", "lead-tk", "--parent"] and run_argv[5] == "t142", run_argv
+    assert ["--cwd", "/old/cwd"] == run_argv[6:8] and "task=tk" in run_argv and "role=tech-lead" in run_argv, run_argv
+    assert not any("herdr" in a or "where" in a for a in run_argv), run_argv
+    assert log.index(next(l for l in log if l[0] == "get")) < log.index(next(l for l in log if l[0] == "kill")), "get before kill"
+    assert "Report to your parent terminal t142" in run_argv[-1] and "Gate line in PROGRESS.md" in run_argv[-1]
+
+    # F-1/F-2/F-5: existing terminal without a parent -> --no-parent, never $HC_TERMINAL_ID; non-dict JSON -> fallback; outlive-parent kept
+    code, log, _, _ = rotate(rrepo, old={**canned, "parent": None, "die_with_parent": False}, hc_id="t99")
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "--no-parent" in run_argv and "t99" not in run_argv and "--parent" not in run_argv, run_argv
+    assert "--outlive-parent" in run_argv, run_argv
+    code, log, _, _ = rotate(rrepo, old=["not", "a", "dict"], hc_id="t99")
+    assert code == 0 and "t99" in next(l for l in log if l[0] == "run"), log
+    # F-4: explicit --role/--task win over old labels
+    code, log, _, _ = rotate(rrepo, "--role", "developer", old=canned)
+    assert "role=developer" in next(l for l in log if l[0] == "run")
+
+    # 2. restart fallback: hc get fails -> parent from $HC_TERMINAL_ID, cwd=--target, labels from task/role
+    code, log, out, _ = rotate(rrepo, hc_id="t99")
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "--parent" in run_argv and run_argv[run_argv.index("--parent") + 1] == "t99", run_argv
+    assert run_argv[run_argv.index("--cwd") + 1] == str(rrepo.resolve()), run_argv
+    assert "task=tk" in run_argv and "role=tech-lead" in run_argv, run_argv
+    code, log, _, _ = rotate(rrepo)
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "--parent" not in run_argv and "Report to your parent" not in run_argv[-1], run_argv
+
+    # 3. git check runs in <target>/.worktrees/<task>: dirty main + clean worktree passes, dirty worktree blocks
+    git(rrepo, "worktree", "add", "-q", str(rrepo / ".worktrees" / "tk"), "-b", "feature/tk")
+    (rrepo / "dirty.txt").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+    (rrepo / ".worktrees" / "tk" / "dirty.txt").write_text("x")
+    code, log, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and not any(l[0] == "kill" for l in log), "dirty worktree blocks rotation"
+    code, _, _, _ = rotate(rrepo, "--force", old=canned)
+    assert code == 0, "--force bypasses the check"
+
+    # 4. Hard-Halt: failed spawn alerts --alert-to, else the old parent, else stderr only; never literal 'pm'
+    code, log, _, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_fails=True)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 2 and len(sends) == 1 and sends[0][1] == "t7" and "HARD-HALT" in sends[0][2], log
+    code, log, _, _ = rotate(rrepo, "--force", old=canned, run_fails=True)
+    assert [l[1] for l in log if l[0] == "send"] == ["t142"], log
+    code, log, _, err = rotate(rrepo, "--force", run_fails=True)
+    assert code == 2 and not any(l[0] == "send" for l in log) and "HARD-HALT" in err, (log, err)
+
+    # 5. dry-run prints the full respawn argv and kills/spawns nothing
+    code, log, out, _ = rotate(rrepo, "--force", "--dry-run", old=canned)
+    assert code == 0 and "--parent t142 --cwd /old/cwd --label task=tk --label role=tech-lead" in out, out
+    assert [l[0] for l in log] == ["get"], log
+
+    # Failover with fake hc and fake engine binaries (absolute path expected in `hc run`)
+    FAILOVER_PY = Path(__file__).resolve().parent / "failover.py"
+    engbin = tmp / "engbin"
+    engbin.mkdir()
+    for eng in ("claude", "agy", "codex"):
+        (engbin / eng).write_text("#!/bin/sh\n")
+        (engbin / eng).chmod(0o755)
+    fo_home = tmp / "fohome"
+    (fo_home / ".config" / "herdr-core" / "templates").mkdir(parents=True)
+    (fo_home / ".config" / "herdr-core" / "templates" / "developer.md").write_text("---\nname: developer\n---\nTMPL-BODY-XYZ\n")
+
+    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None):
+        state = tmp / "fakestate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        if old is not None:
+            (state / "get.json").write_text(json.dumps(old))
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{engbin}{os.pathsep}{base_path or os.environ['PATH']}",
+               "FAKE_HC_DIR": str(state), "HOME": str(home)}
+        env.pop("HC_TERMINAL_ID", None)
+        if hc_id:
+            env["HC_TERMINAL_ID"] = hc_id
+        res = subprocess.run([sys.executable, str(FAILOVER_PY), "dev-T01", "--target", str(proj), *args],
+                             env=env, capture_output=True, text=True)
+        log = state / "log"
+        return res.returncode, [l.split("\t") for l in log.read_text().splitlines()] if log.exists() else [], res.stdout
+
+    fo_old = {"cwd": "/old/cwd", "parent": "t142", "argv": ["sh", "-c", "claude --dangerously-skip-permissions"],
+              "labels": {"task": "tk", "role": "developer", "herdr.seen": "1", "where": "x"}}
+    # 1. engine from argv -> next chain entry (agy); 2. parent/cwd/labels carried; absolute binary; 3. template body in brief
+    code, log, out = failover(old=fo_old)
+    run_argv = next(l for l in log if l[0] == "run")
+    assert code == 0 and "Current engine : claude" in out, out
+    assert run_argv[4:6] == ["--parent", "t142"] and run_argv[run_argv.index("--cwd") + 1] == "/old/cwd", run_argv
+    assert "task=tk" in run_argv and "role=developer" in run_argv and not any("herdr" in a or a == "where" for a in run_argv), run_argv
+    assert run_argv[run_argv.index("role=developer") + 1] == str(engbin / "agy"), run_argv
+    assert "TMPL-BODY-XYZ" in run_argv[-1] and "name: developer" not in run_argv[-1], run_argv[-1]
+    assert log.index(next(l for l in log if l[0] == "get")) < log.index(next(l for l in log if l[0] == "kill"))
+    # second failover moves on: agy -> codex
+    code, log, out = failover(old={**fo_old, "argv": [str(engbin / "agy"), "--yolo"], "parent": None})
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "Current engine : agy" in out and run_argv[run_argv.index("role=developer") + 1] == str(engbin / "codex"), out
+    assert "--no-parent" in run_argv and "--parent" not in run_argv, run_argv
+    # 3b. no user template -> kit fallback; hc get fails -> $HC_TERMINAL_ID parent, cwd=--target, role label
+    code, log, out = failover(home=tmp / "emptyhome", hc_id="t99")
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "You are a Developer" in run_argv[-1] and run_argv[run_argv.index("--parent") + 1] == "t99", run_argv
+    assert run_argv[run_argv.index("--cwd") + 1] == str(proj.resolve()) and "role=developer" in run_argv, run_argv
+    # B-1: engine comes from the program, not from text in the brief or path; outlive-parent kept
+    code, log, out = failover("--to", "agy", old={**fo_old, "die_with_parent": False,
+                                   "argv": [str(engbin / "codex"), "-m", "x", "brief mentioning claude and .claude/skills"]})
+    run_argv = next(l for l in log if l[0] == "run")
+    assert "Current engine : codex" in out and str(engbin / "agy") in run_argv and "--outlive-parent" in run_argv, (out, run_argv)
+    # N-3: --task wins over the old label
+    code, log, out = failover("--task", "other", old=fo_old)
+    assert "task=other" in next(l for l in log if l[0] == "run") and "task=tk" not in next(l for l in log if l[0] == "run")
+    # N-4: engine binary missing from PATH -> error, nothing killed or spawned (agy is next after claude)
+    (engbin / "agy").unlink()
+    code, log, out = failover("--to", "agy", old=fo_old, base_path="/usr/bin:/bin")
+    assert code == 1 and "not found on PATH" in out and not any(l[0] in ("kill", "run") for l in log), (code, out, log)
+    (engbin / "agy").write_text("#!/bin/sh\n")
+    (engbin / "agy").chmod(0o755)
+    # 4. exhausted chain (already on the last engine) returns 2 and spawns nothing
+    code, log, out = failover(old={**fo_old, "argv": [str(engbin / "codex")]})
+    assert code == 2 and not any(l[0] in ("kill", "run") for l in log), (code, log)
+
+    # Supervisor (supervise_task.py) with a fake `hc`: per-call `get` sequence (last entry repeats), canned ls/read.
+    # The sequence is consumed by EVERY `hc get`, including the startup check (entry 0, prepended below) and the ones
+    # inside execute_rotate/execute_failover. SUPERVISE_MAX_TICKS is a test-only hook that ends the loop.
+    SUPERVISE = Path(__file__).resolve().parent / "supervise_task.py"
+    suphc = tmp / "suphc"
+    suphc.mkdir()
+    (suphc / "hc").write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "d = os.environ['FAKE_HC_DIR']\n"
+        "open(d + '/log', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "rd = lambda n: open(d + '/' + n).read() if os.path.exists(d + '/' + n) else None\n"
+        "c = sys.argv[1]\n"
+        "if c == 'get':\n"
+        "    seq = json.loads(rd('get_seq.json')); n = int(rd('get_n') or 0)\n"
+        "    open(d + '/get_n', 'w').write(str(n + 1))\n"
+        "    r = seq[min(n, len(seq) - 1)]\n"
+        "    if r is None: sys.exit(1)\n"
+        "    print(json.dumps(r))\n"
+        "elif c == 'ls': sys.stdout.write(rd('ls.json') or '{\"terminals\": []}')\n"
+        "elif c == 'read':\n"
+        "    n = int(sys.argv[2].split('=')[1]); sys.stdout.write('\\n'.join((rd('read.txt') or '').splitlines()[-n:]) + '\\n')\n"
+        "elif c == 'run':\n"
+        "    n = sum(1 for l in open(d + '/log') if l.startswith('[\"run\"'))\n"
+        "    if os.path.exists(d + '/run_fails') or (os.path.exists(d + '/run_fails_after') and n > int(rd('run_fails_after'))): sys.exit(1)\n"
+    )
+    (suphc / "hc").chmod(0o755)
+    srepo = tmp / "srepo"
+    srepo.mkdir()
+    (srepo / ".gitignore").write_text("docs/task-plans/\n.agents/\n")
+    git(srepo, "init", "-q")
+    git(srepo, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
+    git(srepo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    splan = srepo / "docs" / "task-plans" / "st"
+    splan.mkdir(parents=True)
+
+    def mk_lead(state="idle", **kw):
+        return {"state": "live", "address": "A1", "parent": "supid", "cwd": str(srepo),
+                "argv": ["sh", "-c", "claude --dangerously-skip-permissions"],
+                "labels": {"task": "st", "role": "tech-lead"}, "status": {"state": state}, **kw}
+
+    def supervise(gets, *args, stdin="", ticks=18, ls=None, read="", run_fails=False, start_live=False, progress="",
+                  brief=True, hc_id="supid", hold=False, run_fails_after=None, log_dir=False):
+        """Run supervise_task.py; return (rc, hc log rows, supervisor.log text, stdout, stderr, seconds)."""
+        state = tmp / "supstate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        (state / "get_seq.json").write_text(json.dumps(gets if start_live else [None, *gets]))
+        if ls is not None:
+            (state / "ls.json").write_text(json.dumps(ls))
+        (state / "read.txt").write_text(read)
+        if run_fails:
+            (state / "run_fails").write_text("")
+        if run_fails_after:  # fake hc: every `run` after the Nth fails
+            (state / "run_fails_after").write_text(str(run_fails_after))
+        (splan / "supervisor.log").unlink(missing_ok=True)
+        (splan / "PROGRESS.md").write_text(progress)
+        if log_dir:  # supervisor.log unwritable: the supervisor must keep running
+            (splan / "supervisor.log").mkdir()
+        env = {**os.environ, "PATH": f"{suphc}{os.pathsep}{engbin}{os.pathsep}{os.environ['PATH']}",
+               "FAKE_HC_DIR": str(state), "HOME": str(tmp / "suphome"), "HC_TERMINAL_ID": hc_id}
+        if not hc_id:
+            env.pop("HC_TERMINAL_ID")
+        if ticks:
+            env["SUPERVISE_MAX_TICKS"] = str(ticks)
+        t0 = time.time()
+        proc = subprocess.Popen([sys.executable, str(SUPERVISE), "st", "--lead", "lead-st", "--pm", "pm1", "--target", str(srepo),
+                                 "--interval", "0.1", *(["--brief", "BRIEF-X"] if brief else []), *args],
+                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc.stdin.write(stdin)
+        proc.stdin.flush()
+        if hold:  # stdin stays open: the process must not wait for EOF
+            proc.wait(timeout=20)
+        proc.stdin.close()
+        res = subprocess.CompletedProcess(proc.args, proc.wait(timeout=60), proc.stdout.read(), proc.stderr.read())
+        log = state / "log"
+        rows = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+        slog = splan / "supervisor.log"
+        return res.returncode, rows, slog.read_text() if slog.is_file() else "", res.stdout, res.stderr, time.time() - t0
+
+    def cmds(rows, name):
+        return [r for r in rows if r[0] == name]
+
+    # 1-3. startup spawn; NEEDS_USER forwarded + logged; every line is its own message; untagged only logged
+    code, rows, slog, out, err, _ = supervise([mk_lead("working")], stdin="just progress\nNEEDS_USER: need go\nsecond line\n")
+    assert code == 0, (out, err)
+    run_argv = cmds(rows, "run")[0]
+    assert run_argv == ["run", "--bg", "--name", "lead-st", "--cwd", str(srepo.resolve()), "--label", "task=st",
+                        "--label", "role=tech-lead", "tech-lead", "BRIEF-X"], run_argv
+    assert cmds(rows, "send") == [["send", "pm1", "sup-st: NEEDS_USER: need go"]], rows
+    assert all(x in slog for x in (" ROUTINE just progress", " NEEDS_USER need go", " ROUTINE second line")), slog
+    assert slog.count("\n") == 4, slog  # SPAWNED + the three messages
+
+    # 4. ROTATE while the Lead is working: no rotation
+    code, rows, slog, out, _, _ = supervise([mk_lead("working")], stdin="ROTATE: cp\n")
+    assert " ROTATE cp" in slog and not cmds(rows, "kill") and len(cmds(rows, "run")) == 1, rows
+
+    # 5. Lead idle but a child (found by the Lead's address, status string in `ls`) is working: no rotation
+    kids = {"terminals": [{"address": "C1", "name": "dev", "parent": "A1", "status": "working"},
+                          {"address": "C2", "name": "other", "parent": "ZZ", "status": "working"}]}
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle")], stdin="ROTATE: cp\n", ls=kids)
+    assert not cmds(rows, "kill") and len(cmds(rows, "run")) == 1 and "ROTATED" not in slog, rows
+
+    # 6. Lead idle, no working child: rotate with parent/labels/cwd kept; nothing sent to the PM
+    done = {"terminals": [{"address": "C1", "name": "dev", "parent": "A1", "status": "done"}]}
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle")], stdin="ROTATE: cp\n", ls=done)
+    assert code == 0 and cmds(rows, "kill") and " ROTATED lead-st" in slog, (rows, slog, out)
+    run_argv = cmds(rows, "run")[1]
+    assert run_argv[4:6] == ["--parent", "supid"] and "task=st" in run_argv and "role=tech-lead" in run_argv, run_argv
+    assert run_argv[run_argv.index("--cwd") + 1] == str(srepo), run_argv
+    assert not cmds(rows, "send"), rows
+
+    # 7. rotation refused (dirty tree): the Lead is told once and nothing is retried
+    (srepo / "dirty.txt").write_text("x")
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle")], stdin="ROTATE: cp\n", ls=done)
+    (srepo / "dirty.txt").unlink()
+    assert not cmds(rows, "kill") and slog.count("ROTATE-REFUSED") == 1, (rows, slog)
+    sends = cmds(rows, "send")
+    assert len(sends) == 1 and sends[0][1] == "lead-st" and sends[0][2].startswith("SUPERVISOR: rotation refused:"), sends
+    assert "Uncommitted" in sends[0][2] and "--force" not in sends[0][2], sends  # S-6: the cause, not the --force hint
+    assert "--force" in slog, slog  # N-6: the log keeps every output line
+
+    # 8. quota banner in the last 8 lines -> failover (claude -> codex); the same text higher up is ignored
+    quota = "rate limit reached, try later\n" + "\n".join(f"line {i}" for i in range(8)) + "\n"
+    code, rows, slog, _, _, _ = supervise([mk_lead("working"), mk_lead("idle")], read=quota)
+    assert not cmds(rows, "kill"), "quota text above the last 8 lines is ignored"
+    code, rows, slog, _, _, _ = supervise([mk_lead("working"), mk_lead("idle")], read="x\nRate limit reached\n")
+    assert cmds(rows, "kill") and " FAILOVER lead-st" in slog and str(engbin / "codex") in cmds(rows, "run")[1], (rows, slog)
+
+    # 9. exhausted chain (Lead already on the last engine): NEEDS_USER to the PM, then halted (messages still forwarded). test stdin is fed before the first tick, so a busy child holds the ROTATE while the quota path runs
+    agy_lead = {"argv": [str(engbin / "agy"), "--yolo"]}
+    code, rows, slog, _, _, _ = supervise([mk_lead("working", **agy_lead), mk_lead("idle", **agy_lead)], read="usage limit hit\n",
+                                          stdin="NEEDS_USER: still forwarded\nROTATE: cp\n", ls=kids)
+    assert sorted(s[2] for s in cmds(rows, "send")) == sorted(["sup-st: NEEDS_USER: QUOTA_EXHAUSTED for lead-st",
+                                                  "sup-st: NEEDS_USER: still forwarded"]), rows
+    assert not cmds(rows, "kill") and len(cmds(rows, "run")) == 1, rows
+
+    # 10. Lead gone: one restart (cold resume, parent from $HC_TERMINAL_ID), the second death HARD-HALTs and the process stays alive
+    code, rows, slog, out, _, secs = supervise([mk_lead("idle"), None], ticks=8)
+    assert code == 0 and secs >= 0.6, (code, secs)
+    runs = cmds(rows, "run")
+    assert len(runs) == 2 and runs[1][runs[1].index("--parent") + 1] == "supid" and "Resume task st" in runs[1][-1], runs
+    assert slog.count(" RESTART ") == 1 and slog.count(" HARD-HALT ") == 1, slog
+    assert len(cmds(rows, "send")) == 1 and "HARD-HALT" in cmds(rows, "send")[0][2] and cmds(rows, "send")[0][1] == "pm1", rows
+    # a failed first spawn HARD-HALTs too
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle")], ticks=3, run_fails=True)
+    assert code == 0 and slog.count(" HARD-HALT ") == 1 and "SPAWNED" not in slog, slog
+
+    # 11. Status: COMPLETE -> exit 0 on its own, one line to the PM
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle")], ticks=0, progress="# board\nStatus: COMPLETE\n")
+    assert code == 0 and " COMPLETE st" in slog and cmds(rows, "send") == [["send", "pm1", "sup: st COMPLETE, supervisor exiting"]], rows
+
+    # 12. a live Lead already exists: refuse to start
+    code, rows, _, _, err, _ = supervise([mk_lead("idle")], start_live=True)
+    assert code == 1 and "already live" in err and not cmds(rows, "run"), (code, err, rows)
+
+    # 13. --dry-run: one pass, decisions printed, no run / kill / rm / send
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle")], "--dry-run", stdin="NEEDS_USER: x\nROTATE: y\n", ls=done)
+    assert code == 0 and not [r for r in rows if r[0] in ("run", "kill", "rm", "send")], rows
+    assert "would run: hc run" in out and "would run: hc send pm1" in out and "rotation simulation" in out and not slog, out
+
+    # 14. a Lead failed over onto agy rotates through failover (to_engine=agy), keeping parent and the role template
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle", **agy_lead)], stdin="ROTATE: cp\n", ls=done)
+    run_argv = cmds(rows, "run")[1]
+    assert cmds(rows, "kill") and " ROTATED lead-st" in slog and str(engbin / "agy") in run_argv, (rows, slog)
+    assert run_argv[4:6] == ["--parent", "supid"] and "role=tech-lead" in run_argv, run_argv
+    assert "You are the Technical Lead" in run_argv[-1] and "Resume task st" in run_argv[-1], run_argv[-1]
+
+    # ---- rework (review of T-03) ----
+    # B-1: one failed `hc get` between live reads is not a death: no kill, no restart
+    code, rows, slog, _, _, _ = supervise([mk_lead("working"), None, mk_lead("working")], ticks=6)
+    assert not cmds(rows, "kill") and len(cmds(rows, "run")) == 1 and "RESTART" not in slog, (rows, slog)
+
+    # B-1: a healthy ROTATED resets the restart budget, so a later death restarts instead of HARD-HALTing (in-process, deterministic)
+    import argparse
+    sys.path.insert(0, str(BOOTSTRAP.parent))
+    import supervise_task as sv
+    reads, rotations, alerts = [], [], []
+    sv.read_terminal = lambda name: reads.pop(0)
+    sv.template_program = lambda: "claude"
+    sv.execute_rotate = lambda *a, **k: rotations.append(k.get("force")) or 0
+    sup = sv.Supervisor(argparse.Namespace(task="st", lead="lead-st", pm="pm1", brief=None, target=str(tmp / "inproc"),
+                                           interval=0.1, dry_run=False))
+    sup.send = lambda dest, text: alerts.append((dest, text))
+    sup.working_children = lambda addr: False
+    live_lead = mk_lead("idle")
+    reads[:] = [live_lead, None, None, None]
+    for _ in range(4):
+        sup.tick()
+    assert rotations == [True] and sup.restarts == 1, (rotations, sup.restarts)  # one restart (force=True)
+    sup.rotate_pending = True
+    reads[:] = [live_lead, None, None, None]
+    for _ in range(4):
+        sup.tick()
+    assert rotations == [True, False, True] and not sup.halted and not alerts, (rotations, sup.halted, alerts)
+    reads[:] = [None, None, None]  # no ROTATED in between: the second death HARD-HALTs
+    for _ in range(3):
+        sup.tick()
+    assert sup.halted and len(alerts) == 1 and "HARD-HALT" in alerts[0][1], alerts
+    sup.rotate_pending = True  # halted: a pending rotation must never act
+    reads[:] = [live_lead] * 2
+    sup.tick()
+    sup.tick()
+    assert rotations == [True, False, True], rotations
+
+    # S-1: COMPLETE while the Lead is still working: logged once, exit only after it stops working
+    code, rows, slog, _, _, _ = supervise([mk_lead("working"), mk_lead("working"), mk_lead("idle")], ticks=0,
+                                          progress="Status: COMPLETE\n")
+    assert code == 0 and slog.count(" COMPLETE st") == 1, slog
+    assert len(cmds(rows, "get")) == 4 and cmds(rows, "send") == [["send", "pm1", "sup: st COMPLETE, supervisor exiting"]], rows
+
+    # R-1: COMPLETE with [working, FAIL, working, idle]: the failed read does not end the wait
+    code, rows, slog, _, _, _ = supervise([mk_lead("working"), None, mk_lead("working"), mk_lead("idle")], ticks=0,
+                                          progress="Status: COMPLETE\n")
+    assert code == 0 and len(cmds(rows, "get")) == 5 and len(cmds(rows, "send")) == 1, rows
+
+    # S-2: a Lead failed over onto agy is refused on a dirty tree too (failover has no git check of its own)
+    (srepo / "dirty.txt").write_text("x")
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle", **agy_lead)], stdin="ROTATE: cp\n", ls=done)
+    (srepo / "dirty.txt").unlink()
+    assert not cmds(rows, "kill") and "ROTATE-REFUSED" in slog and "ROTATED" not in slog, (rows, slog)
+    assert "Uncommitted" in cmds(rows, "send")[0][2], rows
+
+    # S-3: failover killed the Lead and its own spawn failed -> HARD-HALT, not "refused"
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle", **agy_lead), mk_lead("idle", **agy_lead), None],
+                                          stdin="ROTATE: cp\nNEEDS_USER: x\n", ls=done, run_fails_after=1, ticks=10)
+    assert cmds(rows, "kill") and " HARD-HALT " in slog and "ROTATE-REFUSED" not in slog, (rows, slog)
+    assert not [r for r in cmds(rows, "send") if r[1] == "lead-st"], rows
+
+    # S-7: a child in an unknown non-final state (blocked) keeps the rotation waiting
+    blocked = {"terminals": [{"address": "C1", "name": "dev", "parent": "A1", "status": "blocked"}]}
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle")], stdin="ROTATE: cp\n", ls=blocked)
+    assert not cmds(rows, "kill") and "ROTATED" not in slog, rows
+
+    # S-5: --dry-run returns even though stdin stays open
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle")], "--dry-run", stdin="NEEDS_USER: x\n", hold=True, ls=done)
+    assert code == 0 and "would run: hc send pm1" in out, out
+
+    # S-4: an unwritable supervisor.log does not stop the supervisor or the forwarding
+    code, rows, slog, _, err, _ = supervise([mk_lead("working")], stdin="NEEDS_USER: still here\n", log_dir=True)
+    (splan / "supervisor.log").rmdir()
+    assert code == 0 and "unwritable" in err and cmds(rows, "send") == [["send", "pm1", "sup-st: NEEDS_USER: still here"]], (code, err, rows)
+
+    # N-1: a restart of a Lead that had failed over to agy comes back on agy
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle", **agy_lead), None], ticks=6)
+    runs = cmds(rows, "run")
+    assert " RESTART " in slog and len(runs) == 2 and str(engbin / "agy") in runs[1] and "role=tech-lead" in runs[1], (runs, slog)
+    assert runs[1][runs[1].index("--parent") + 1] == "supid", runs
+
+    # N-2: the Lead's engine is not in the tech-lead chain (manual failover) -> plain rotation on the template engine
+    (srepo / ".agents").mkdir()
+    kit_roles = json.loads((Path(__file__).resolve().parent.parent / "core" / "config" / "roles.json").read_text())
+    kit_roles["roles"]["tech-lead"]["chain"] = [{"engine": "claude", "model": "opus"}]
+    (srepo / ".agents" / "roles.json").write_text(json.dumps(kit_roles))
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle", **agy_lead)], stdin="ROTATE: cp\n", ls=done)
+    shutil.rmtree(srepo / ".agents")
+    run_argv = cmds(rows, "run")[1]
+    assert "ROTATE-ENGINE-FALLBACK" in slog and " ROTATED " in slog and run_argv[-2] == "tech-lead", (slog, run_argv)
+    assert str(engbin / "agy") not in run_argv, run_argv
+
+    # N-4: no $HC_TERMINAL_ID -> refuse to start (the Lead's reports would have no plain-process parent)
+    code, rows, _, _, err, _ = supervise([mk_lead("idle")], hc_id=None)
+    assert code == 1 and "HC_TERMINAL_ID" in err and not cmds(rows, "run"), (code, err, rows)
+
+    # bootstrap.py dispatches `agentkit supervise`
+    sup_help = subprocess.run([sys.executable, str(BOOTSTRAP), "supervise", "--help"], capture_output=True, text=True)
+    assert sup_help.returncode == 0 and "--lead" in sup_help.stdout, sup_help
 
     # Test Doctor subcommand via bootstrap.py
     doctor_out = subprocess.run([
