@@ -63,7 +63,7 @@ KNOWN_MODELS = {
 
 DEFAULT_ROLE_MODELS = {
     "claude": {
-        "pm": "opus",
+        "pm": "sonnet",
         "tech-lead": "opus",
         "developer": "sonnet",
         "git-sync": "haiku",
@@ -71,6 +71,7 @@ DEFAULT_ROLE_MODELS = {
         "qa": "sonnet",
         "ticket-analyst": "haiku",
         "interviewer": "haiku",
+        "supervisor": "haiku",
         "ba": "sonnet",
         "architect": "opus",
     },
@@ -83,6 +84,7 @@ DEFAULT_ROLE_MODELS = {
         "qa": "gemini-3.8-flash",
         "ticket-analyst": "gemini-3.8-flash",
         "interviewer": "gemini-3.8-flash",
+        "supervisor": "gemini-3.8-flash",
         "ba": "gemini-3.8-flash",
         "architect": "gemini-3.8-flash",
     },
@@ -95,6 +97,7 @@ DEFAULT_ROLE_MODELS = {
         "qa": "tera",
         "ticket-analyst": "luna",
         "interviewer": "luna",
+        "supervisor": "luna",
         "ba": "tera",
         "architect": "tera",
     },
@@ -329,6 +332,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "qa": ["agy", "codex", "claude"],
             "ticket-analyst": ["claude", "agy", "codex"],
             "interviewer": ["claude", "agy", "codex"],
+            "supervisor": ["claude", "agy", "codex"],
             "ba": ["claude", "agy", "codex"],
             "architect": ["claude", "codex", "agy"],
         }
@@ -347,6 +351,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "qa": ["agy", "claude", "codex"],
             "ticket-analyst": ["claude", "agy", "codex"],
             "interviewer": ["claude", "agy", "codex"],
+            "supervisor": ["claude", "agy", "codex"],
             "ba": ["claude", "agy", "codex"],
             "architect": ["claude", "agy", "codex"],
         }
@@ -365,6 +370,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "qa": ["agy", "codex", "claude"],
             "ticket-analyst": ["agy", "codex", "claude"],
             "interviewer": ["agy", "codex", "claude"],
+            "supervisor": ["agy", "codex", "claude"],
             "ba": ["agy", "codex", "claude"],
             "architect": ["codex", "agy", "claude"],
         }
@@ -383,6 +389,7 @@ def apply_profile(roles: dict, profile_name: str) -> dict:
             "qa": ["claude", "codex", "agy"],
             "ticket-analyst": ["codex", "claude", "agy"],
             "interviewer": ["codex", "claude", "agy"],
+            "supervisor": ["codex", "claude", "agy"],
             "ba": ["codex", "claude", "agy"],
             "architect": ["claude", "codex", "agy"],
         }
@@ -537,6 +544,8 @@ def install_agy_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None
         if isinstance(node, dict):
             if "herdr_hook.py" in str(node.get("command", "")):
                 node["command"] = cmd
+            if "matcher" in node and ("run_command" in node["matcher"]):
+                node["matcher"] = "run_command|invoke_subagent"
             for v in node.values():
                 walk(v)
         elif isinstance(node, list):
@@ -547,6 +556,75 @@ def install_agy_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None
     hooks_file.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def ensure_gitignore_entries(target: Path, entries: list[str]) -> None:
+    """Ensure essential patterns (.worktrees/, docs/task-plans/) are in target's .gitignore."""
+    gi = target / ".gitignore"
+    if not gi.exists():
+        return
+    try:
+        content = gi.read_text()
+        missing = [e for e in entries if e not in content]
+        if missing:
+            with gi.open("a") as f:
+                if not content.endswith("\n"):
+                    f.write("\n")
+                f.write("\n# Agent workspace worktrees & task plans\n")
+                for e in missing:
+                    f.write(f"{e}\n")
+    except OSError:
+        pass
+
+
+def update_governance_rules(target: Path) -> None:
+    """Ensure existing project AGENTS.md and GEMINI.md have the latest Section 3 rules
+    (task-scoped naming, worktree isolation, top-level dispatch) without overwriting project facts."""
+    agents_file = target / "AGENTS.md"
+    if agents_file.exists():
+        try:
+            content = agents_file.read_text()
+            if "Task-scoped terminal naming" not in content and "## 3. Multi-agent work (Herdr)" in content:
+                # Replace Section 3 block with updated block
+                updated_sec3 = (
+                    "## 3. Multi-agent work (Herdr)\n\n"
+                    "When `hc` is on `PATH`, follow the `herdr-protocol` skill. The rules that never bend:\n\n"
+                    "> **Mandatory top-level dispatch gate (PM session never executes):** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the task-scoped Tech Lead via `hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead \"...\"` and actively supervise with `agentkit watch lead-<task>`.\n"
+                    "> **Task-scoped terminal naming & zero cross-task interference:** Name every worker `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `dev-<task>-T01`, `rev-<task>-T01`, `qa-<task>-T01`, `interview-<task>`) with `--label task=<task>`. Sessions and agents are STRICTLY FORBIDDEN from reading, sending input to, modifying, or killing terminals belonging to another task.\n"
+                    "> **Working Tree Isolation (`.worktrees/`):** When concurrent tasks run, provision an isolated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`) and set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.\n"
+                    "> **Targeted Staging (Never blanket `git add .`):** Never run blanket `git add .`, `git add -A`, or `git commit -a`. Only stage the specific files within the ticket's scope (`git add <file1> <file2>`).\n"
+                    "> **Never spawn in-process subagents** (Claude `Task`/`Agent`, AGY `invoke_subagent`, Codex background tasks). Every worker is a Herdr terminal: `hc run --bg --name <name> <role> \"<brief>\"`. In-process subagents are invisible in the Herdr GUI/mobile and break engine failover.\n"
+                    "> **Herdr sandbox bypass**: `hc` requires host Unix socket access (`/run/user/...`, `~/.local/state/herdr-core`). Commands calling `hc` must be executed with sandbox bypass (`BypassSandbox: true`).\n"
+                    "> **Active supervision is mandatory (Never blind `hc wait`):** After dispatching a worker, never run a silent blocking `hc wait <name>`. Always supervise actively with `agentkit watch <name>` (or stream `hc read --lines 25 <name>`). Relay milestone progress to the user, detect prompts/quotas immediately, and intervene if blocked.\n"
+                    "> **Strict role separation (No direct implementation by Lead):** When acting as Tech Lead or orchestrator, you are **STRICTLY FORBIDDEN** from editing, creating, or refactoring codebase files yourself. You must NEVER perform silent role substitution. Every implementation ticket MUST be dispatched to a Herdr worker terminal (`hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer \"...\"`). Direct code editing by the Lead is an immediate protocol violation.\n"
+                    "> **No silent role substitution:** If `hc` dispatch fails (e.g. sandbox permissions, socket error, daemon offline), never silently take over the worker's role or run their tasks yourself. If Herdr daemon is stopped (`server stopped`), never assume the user wants you to bypass Herdr. STOP IMMEDIATELY, notify the user that Herdr is offline, and instruct them to run `herdr` or `hc server start`. Only proceed with single-agent execution if the user explicitly orders it.\n"
+                )
+                pattern = re.compile(r"## 3\. Multi-agent work \(Herdr\)\n\n.*?(?=\n## 4\. The disk is the memory|\Z)", re.DOTALL)
+                new_content = pattern.sub(updated_sec3, content)
+                if new_content != content:
+                    agents_file.write_text(new_content)
+                    print("      AGENTS.md: updated Section 3 multi-agent rules")
+        except OSError:
+            pass
+
+    gemini_file = target / "GEMINI.md"
+    if gemini_file.exists():
+        try:
+            content = gemini_file.read_text()
+            if "Top-level dispatch mandate & task-scoped naming" not in content and "## Antigravity (AGY) notes" in content:
+                updated_notes = (
+                    "## Antigravity (AGY) notes\n\n"
+                    "- **Top-level dispatch mandate & task-scoped naming:** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. You are FORBIDDEN from performing codebase exploration, writing `01-understanding.md` / `03-implementation-plan.md`, or modifying code. Your mandatory first action is to spawn the task-scoped Tech Lead via `hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead \"...\"` and actively supervise with `agentkit watch lead-<task>`.\n"
+                    "- **Absolute ban on Lead direct implementation:** When acting as Coordinator, Tech Lead, or running any multi-agent workflow (`design-driven-development`, `jira-work`), you are **STRICTLY FORBIDDEN** from editing, creating, or deleting codebase files directly. You are the Lead, NOT the developer. Every ticket MUST be dispatched to a Herdr worker terminal with task-scoped naming (`hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer \"...\"`, `rev-<task>-Txx` for reviewers, `qa-<task>-Txx` for QA). Direct code editing by the Lead is an immediate protocol violation. Zero cross-task interference: never touch terminals belonging to other tasks.\n"
+                )
+                pattern = re.compile(r"## Antigravity \(AGY\) notes\n\n- \*\*Top-level dispatch.*?(?=- \*\*Never call `invoke_subagent`|\Z)", re.DOTALL)
+                new_content = pattern.sub(updated_notes, content)
+                if new_content == content and "## Antigravity (AGY) notes" in content:
+                    pattern_alt = re.compile(r"## Antigravity \(AGY\) notes\n\n", re.DOTALL)
+                    new_content = pattern_alt.sub(updated_notes, content)
+                if new_content != content:
+                    gemini_file.write_text(new_content)
+                    print("      GEMINI.md: updated Antigravity notes")
+        except OSError:
+            pass
 def install_codex_hooks(hooks_file: Path, source: Path, hook_script: Path) -> None:
     """Install/update the Codex hook while preserving unrelated project hooks."""
     try:
@@ -739,6 +817,8 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
 
     print(f"[5/7] Failover matrix: .agents/roles.json {state} · AGY hooks: {hook_state} · Codex hooks: {codex_hook_state}")
 
+    ensure_gitignore_entries(target, [".worktrees/", "docs/task-plans/"])
+
     facts = project_facts(target, stack, apps)
     for fname in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         dest = target / fname
@@ -750,6 +830,9 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
             text = text.replace(key, value)
         dest.write_text(text)
         print(f"[6/7] {fname}: created")
+
+    if update:
+        update_governance_rules(target)
 
     if pre_commit_checks:
         map_workspace(target, pre_commit_checks=True)
