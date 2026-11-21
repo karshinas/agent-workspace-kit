@@ -344,10 +344,11 @@ with tempfile.TemporaryDirectory() as tmp:
         "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
         "    sys.stdout.write(open(d + '/get.json').read())\n"
         "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(int(open(d + '/run_fails').read() or 1))\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_out'): sys.stdout.write(open(d + '/run_out').read())\n"
     )
     (fake / "hc").chmod(0o755)
 
-    def rotate(repo: Path, *args: str, old=None, run_fails=False, hc_id=None):
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, hc_id=None, run_out=None):
         """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
@@ -356,6 +357,8 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_fails:
             (state / "run_fails").write_text("")
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
         env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
         env.pop("HC_TERMINAL_ID", None)
         if hc_id:
@@ -416,6 +419,18 @@ with tempfile.TemporaryDirectory() as tmp:
     code, _, _, _ = rotate(rrepo, "--force", old=canned)
     assert code == 0, "--force bypasses the check"
 
+    # T-04: first_message.sent=false -> warning + one NEEDS_USER send; sent=true / no key / non-JSON -> no alert send
+    undel = json.dumps({"first_message": {"sent": False, "reason": "t9 is blocked (permission)"}})
+    sends = lambda log: [l for l in log if l[0] == "send"]
+    code, log, out, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_out=undel)
+    assert code == 0 and "First message NOT delivered to lead-tk: t9 is blocked (permission)" in out, (code, out)
+    assert len(sends(log)) == 1 and sends(log)[0][1] == "t7" and "NEEDS_USER:" in sends(log)[0][2] and "did not receive its brief" in sends(log)[0][2], log
+    code, log, out, _ = rotate(rrepo, "--force", old=canned, run_out=undel)
+    assert code == 0 and len(sends(log)) == 1 and sends(log)[0][1] == "t142" and "NEEDS_USER:" in sends(log)[0][2], (code, log)
+    for ok_out in ('{"first_message":{"sent":true}}', "{}", "not json"):
+        code, log, out, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_out=ok_out)
+        assert code == 0 and not sends(log) and "NOT delivered" not in out, (ok_out, log, out)
+
     # 4. Hard-Halt: failed spawn alerts --alert-to, else the old parent, else stderr only; never literal 'pm'
     code, log, _, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_fails=True)
     sends = [l for l in log if l[0] == "send"]
@@ -444,7 +459,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (fo_home / ".config" / "herdr-core" / "templates").mkdir(parents=True)
     (fo_home / ".config" / "herdr-core" / "templates" / "developer.md").write_text("---\nname: developer\n---\nTMPL-BODY-XYZ\n")
 
-    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None, bins=engbin, run_rc=None):
+    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None, bins=engbin, run_rc=None, run_out=None):
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
         state.mkdir()
@@ -452,6 +467,8 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_rc is not None:
             (state / "run_fails").write_text(str(run_rc))
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
         env = {**os.environ, "PATH": f"{fake}{os.pathsep}{bins}{os.pathsep}{base_path or os.environ['PATH']}",
                "FAKE_HC_DIR": str(state), "HOME": str(home)}
         env.pop("HC_TERMINAL_ID", None)
@@ -517,6 +534,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 3 and "hc run failed (rc 2) spawning dev-T01 on agy" in out and "old worker was already removed" in out, (code, out)
     assert [l[0] for l in log if l[0] in ("kill", "rm", "run")] == ["kill", "rm", "run"], log
 
+    # T-04: failover surfaces first_message.sent=false to the old parent
+    undel = json.dumps({"first_message": {"sent": False, "reason": "t9 is blocked (permission)"}})
+    code, log, out = failover(old=fo_old, run_out=undel)
+    snd = [l for l in log if l[0] == "send"]
+    assert code == 0 and "First message NOT delivered to dev-T01" in out, (code, out)
+    assert len(snd) == 1 and snd[0][1] == "t142" and "NEEDS_USER:" in snd[0][2] and "did not receive its brief" in snd[0][2], log
+    for ok_out in ('{"first_message":{"sent":true}}', "{}", "not json"):
+        code, log, out = failover(old=fo_old, run_out=ok_out)
+        assert code == 0 and not any(l[0] == "send" for l in log), (ok_out, log)
+
     # Supervisor (supervise_task.py) with a fake `hc`: per-call `get` sequence (last entry repeats), canned ls/read.
     # The sequence is consumed by EVERY `hc get`, including the startup check (entry 0, prepended below) and the ones
     # inside execute_rotate/execute_failover. SUPERVISE_MAX_TICKS is a test-only hook that ends the loop.
@@ -540,6 +567,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "elif c == 'read':\n"
         "    n = int(sys.argv[2].split('=')[1]); sys.stdout.write('\\n'.join((rd('read.txt') or '').splitlines()[-n:]) + '\\n')\n"
         "elif c == 'run':\n"
+        "    if rd('run_out') is not None: sys.stdout.write(rd('run_out'))\n"
         "    n = sum(1 for l in open(d + '/log') if l.startswith('[\"run\"'))\n"
         "    if os.path.exists(d + '/run_fails') or (os.path.exists(d + '/run_fails_after') and n > int(rd('run_fails_after'))): sys.exit(1)\n"
     )
@@ -559,7 +587,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 "labels": {"task": "st", "role": "tech-lead"}, "status": {"state": state}, **kw}
 
     def supervise(gets, *args, stdin="", ticks=18, ls=None, read="", run_fails=False, start_live=False, progress="",
-                  brief=True, hc_id="supid", hold=False, run_fails_after=None, log_dir=False):
+                  brief=True, hc_id="supid", hold=False, run_fails_after=None, log_dir=False, run_out=None):
         """Run supervise_task.py; return (rc, hc log rows, supervisor.log text, stdout, stderr, seconds)."""
         state = tmp / "supstate"
         shutil.rmtree(state, ignore_errors=True)
@@ -568,6 +596,8 @@ with tempfile.TemporaryDirectory() as tmp:
         if ls is not None:
             (state / "ls.json").write_text(json.dumps(ls))
         (state / "read.txt").write_text(read)
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
         if run_fails:
             (state / "run_fails").write_text("")
         if run_fails_after:  # fake hc: every `run` after the Nth fails
@@ -664,6 +694,15 @@ with tempfile.TemporaryDirectory() as tmp:
     # a failed first spawn HARD-HALTs too
     code, rows, slog, _, _, _ = supervise([mk_lead("idle")], ticks=3, run_fails=True)
     assert code == 0 and slog.count(" HARD-HALT ") == 1 and "SPAWNED" not in slog, slog
+
+    # T-04: --brief spawn with first_message.sent=false -> FIRST-MESSAGE logged + NEEDS_USER to the PM; else no alert
+    code, rows, slog, _, _, _ = supervise([mk_lead("idle")], ticks=2, run_out=json.dumps({"first_message": {"sent": False, "reason": "blocked"}}))
+    snd = [r for r in cmds(rows, "send") if "NEEDS_USER" in r[2]]
+    assert code == 0 and " FIRST-MESSAGE lead-st: blocked" in slog and " SPAWNED " in slog, slog
+    assert len(snd) == 1 and snd[0][1] == "pm1" and "lead-st" in snd[0][2] and "did not receive its brief" in snd[0][2], rows
+    for ok_out in ('{"first_message":{"sent":true}}', "{}", "not json"):
+        code, rows, slog, _, _, _ = supervise([mk_lead("idle")], ticks=2, run_out=ok_out)
+        assert "FIRST-MESSAGE" not in slog and not any("NEEDS_USER" in r[2] for r in cmds(rows, "send")), (ok_out, slog, rows)
 
     # 11. Status: COMPLETE -> exit 0 on its own, one line to the PM
     code, rows, slog, _, _, _ = supervise([mk_lead("idle")], ticks=0, progress="# board\nStatus: COMPLETE\n")
@@ -865,6 +904,12 @@ assert not bad, bad
 import copy  # noqa: E402
 import failover, rotate_worker  # noqa: E402
 from bootstrap import apply_profile  # noqa: E402
+
+ur = rotate_worker.undelivered_reason
+assert ur('{"first_message":{"sent":false,"reason":"r"}}') == "r"
+assert ur('{"first_message":{"sent":false}}') == "unknown" and ur('{"first_message":{"sent":false,"reason":null}}') == "unknown"
+for ok in ('{"first_message":{"sent":true}}', "{}", "", "not json", "[]", "null", '{"first_message":"x"}', '{"first_message":{}}', '{"first_message":null}'):
+    assert ur(ok) is None, ok
 
 core_roles = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
 want = {"ba": ["claude/sonnet", "agy/gemini-3.8-flash", "codex/gpt-5.6-terra"],

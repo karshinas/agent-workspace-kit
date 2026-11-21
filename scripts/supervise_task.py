@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from failover import execute_failover, terminal_program  # noqa: E402
-from rotate_worker import clean_boundary, execute_rotate, read_terminal, resume_brief  # noqa: E402
+from rotate_worker import clean_boundary, execute_rotate, read_terminal, resume_brief, undelivered_alert, undelivered_reason  # noqa: E402
 from watch_worker import PROMPT_PATTERNS, QUOTA_PATTERNS, read_terminal_lines  # noqa: E402
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
@@ -148,16 +148,19 @@ class Supervisor:
                 return
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-                rc, why = res.returncode, res.stderr.strip()
+                rc, why, out = res.returncode, res.stderr.strip(), res.stdout
             except OSError as e:
-                rc, why = 127, str(e)
+                rc, why, out = 127, str(e), ""
         else:
             rc, lines = self.respawn(None, restart=True)
-            why = " | ".join(lines)
+            why, out = " | ".join(lines), ""
         if rc != 0:
             self.hard_halt(f"could not spawn {self.lead}: {why}")
         else:
             self.log("SPAWNED", self.lead)
+            if reason := undelivered_reason(out):
+                self.log("FIRST-MESSAGE", f"{self.lead}: {reason}")
+                self.needs_user(undelivered_alert(self.lead, reason))
 
     def working_children(self, address: str | None) -> bool | None:
         """True/False, or None when the answer is unknown (no address, or `hc ls` unreadable): then do nothing this tick."""

@@ -112,6 +112,33 @@ def resume_brief(task: str, parent: str | None) -> str:
     )
 
 
+def undelivered_reason(run_stdout: str) -> str | None:
+    """Reason when `hc run` reports first_message.sent == false (brief NOT delivered), else None. Never raises."""
+    try:
+        fm = json.loads(run_stdout).get("first_message")
+    except (ValueError, AttributeError, TypeError):
+        return None
+    if isinstance(fm, dict) and fm.get("sent") is False:
+        return fm.get("reason") or "unknown"
+    return None
+
+
+def undelivered_alert(name: str, reason: str) -> str:
+    return (f"{name} did not receive its brief ({reason}). Run hc read {name}, resolve the dialog, "
+            "then resend the brief. Not resent automatically.")
+
+
+def _alert(dest: str | None, msg: str) -> None:
+    """hc send to dest; stderr when there is no destination or the send fails."""
+    if dest:
+        try:
+            if subprocess.run(["hc", "send", dest, msg], stderr=subprocess.DEVNULL, check=False).returncode == 0:
+                return
+        except Exception:
+            pass
+    print(msg, file=sys.stderr)
+
+
 def execute_rotate(
     worker_name: str,
     target: Path,
@@ -208,6 +235,7 @@ def execute_rotate(
         if run_res.returncode != 0:
             raise RuntimeError(f"Spawn command failed with code {run_res.returncode}: {run_res.stderr.strip()}")
         print(f" ✔ Terminal '{worker_name}' spawned.")
+        undelivered = undelivered_reason(run_res.stdout)
     except Exception as e:
         # HARD-HALT FAIL-SAFE TRIGGERED
         print(f"\n❌ HARD-HALT TRIGGERED: Cold resume failed for '{worker_name}': {e}")
@@ -223,6 +251,10 @@ def execute_rotate(
         else:
             print(alert_msg, file=sys.stderr)
         return 2
+
+    if undelivered:
+        print(f" ⚠️ First message NOT delivered to {worker_name}: {undelivered}")
+        _alert(alert_to or parent, "NEEDS_USER: " + undelivered_alert(worker_name, undelivered))
 
     # 8. Post-spawn verification
     print("[3/3] Verifying terminal health...")
