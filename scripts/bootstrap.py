@@ -58,7 +58,7 @@ MAPPER = Path(".agents/skills/codebase-map/scripts/map_workspace.py")
 
 KNOWN_MODELS = {
     "agy": ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-pro"],
-    "codex": ["tera", "luna", "gpt-5.1-codex-tera", "gpt-5.1-codex-luna"],
+    "codex": ["gpt-5.6-terra", "gpt-6-luna", "gpt-5.6-luna"],
     "claude": ["sonnet", "opus", "haiku", "claude-3-7-sonnet", "claude-3-5-sonnet"],
 }
 
@@ -90,17 +90,17 @@ DEFAULT_ROLE_MODELS = {
         "architect": "gemini-3.8-flash",
     },
     "codex": {
-        "pm": "tera",
-        "tech-lead": "tera",
-        "developer": "tera",
-        "git-sync": "luna",
-        "reviewer": "tera",
-        "qa": "tera",
-        "ticket-analyst": "luna",
-        "interviewer": "luna",
-        "supervisor": "luna",
-        "ba": "tera",
-        "architect": "tera",
+        "pm": "gpt-5.6-terra",
+        "tech-lead": "gpt-5.6-terra",
+        "developer": "gpt-5.6-terra",
+        "git-sync": "gpt-6-luna",
+        "reviewer": "gpt-5.6-terra",
+        "qa": "gpt-5.6-terra",
+        "ticket-analyst": "gpt-6-luna",
+        "interviewer": "gpt-6-luna",
+        "supervisor": "gpt-6-luna",
+        "ba": "gpt-5.6-terra",
+        "architect": "gpt-5.6-terra",
     },
 }
 
@@ -418,7 +418,7 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | N
     print_fn("\nEngine & Model Configuration Profile:")
     print_fn("  1. All Claude         (Anthropic stack: opus/sonnet/haiku · AGY+Codex failovers)")
     print_fn("  2. All AGY            (Google stack: gemini-3.8-flash · Claude+Codex failovers)")
-    print_fn("  3. All Codex          (OpenAI stack: tera/luna · Claude+AGY failovers)")
+    print_fn("  3. All Codex          (OpenAI stack: gpt-5.6-terra/gpt-6-luna · Claude+AGY failovers)")
     print_fn("  4. Balanced 3-Way Mix (Claude Lead/Dev, Codex Reviewer, AGY QA/Git-Sync)")
     print_fn("  5. Two-Engine Mix     (Claude+AGY, AGY+Codex, or Claude+Codex)")
     print_fn("  6. Custom             (Configure engine and model role-by-role)")
