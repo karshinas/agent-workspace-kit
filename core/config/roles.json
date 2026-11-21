@@ -25,7 +25,7 @@
       "chain": [
         { "engine": "claude", "model": "sonnet" },
         { "engine": "agy", "model": "gemini-3.8-flash" },
-        { "engine": "codex", "model": "tera" }
+        { "engine": "codex", "model": "gpt-5.6-terra" }
       ]
     },
     "supervisor": {
@@ -33,14 +33,14 @@
       "chain": [
         { "engine": "claude", "model": "haiku" },
         { "engine": "agy", "model": "gemini-3.8-flash" },
-        { "engine": "codex", "model": "luna" }
+        { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
     "tech-lead": {
       "effort": "high",
       "chain": [
         { "engine": "claude", "model": "opus" },
-        { "engine": "codex", "model": "tera" },
+        { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
     },
@@ -48,7 +48,7 @@
       "effort": "medium",
       "chain": [
         { "engine": "claude", "model": "sonnet" },
-        { "engine": "codex", "model": "tera" },
+        { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
     },
@@ -57,13 +57,13 @@
       "chain": [
         { "engine": "agy", "model": "gemini-3.8-flash" },
         { "engine": "claude", "model": "haiku" },
-        { "engine": "codex", "model": "luna" }
+        { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
     "reviewer": {
       "effort": "high",
       "chain": [
-        { "engine": "codex", "model": "tera" },
+        { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "claude", "model": "opus" },
         { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
@@ -72,7 +72,7 @@
       "effort": "medium",
       "chain": [
         { "engine": "agy", "model": "gemini-3.8-flash" },
-        { "engine": "codex", "model": "tera" },
+        { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "claude", "model": "sonnet" }
       ]
     },
@@ -81,7 +81,7 @@
       "chain": [
         { "engine": "claude", "model": "haiku" },
         { "engine": "agy", "model": "gemini-3.8-flash" },
-        { "engine": "codex", "model": "luna" }
+        { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
     "interviewer": {
@@ -89,7 +89,7 @@
       "chain": [
         { "engine": "claude", "model": "haiku" },
         { "engine": "agy", "model": "gemini-3.8-flash" },
-        { "engine": "codex", "model": "luna" }
+        { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
     "ba": {
@@ -97,14 +97,14 @@
       "chain": [
         { "engine": "claude", "model": "sonnet" },
         { "engine": "agy", "model": "gemini-3.8-flash" },
-        { "engine": "codex", "model": "tera" }
+        { "engine": "codex", "model": "gpt-5.6-terra" }
       ]
     },
     "architect": {
       "effort": "high",
       "chain": [
         { "engine": "claude", "model": "opus" },
-        { "engine": "codex", "model": "tera" },
+        { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "agy", "model": "gemini-3.8-flash" }
       ]
     }

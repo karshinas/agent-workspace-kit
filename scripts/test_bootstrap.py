@@ -181,10 +181,10 @@ with tempfile.TemporaryDirectory() as tmp:
     from failover import build_command
     from bootstrap import template_command
     eng = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
-    codex = build_command("codex", "tera", "high", eng["engines"])
+    codex = build_command("codex", "gpt-5.6-terra", "high", eng["engines"])
     assert "-c" in codex and "model_reasoning_effort=high" in codex and "--reasoning-effort" not in codex, codex
     assert build_command("claude", "opus", "high", eng["engines"])[-2:] == ["--effort", "high"]
-    one_role = {"engines": eng["engines"], "roles": {"r": {"effort": "high", "chain": [{"engine": "codex", "model": "tera"}]}}}
+    one_role = {"engines": eng["engines"], "roles": {"r": {"effort": "high", "chain": [{"engine": "codex", "model": "gpt-5.6-terra"}]}}}
     assert "model_reasoning_effort=high" in template_command("r", one_role, {"codex"})
     one_role["roles"]["r"]["chain"][0] = {"engine": "claude", "model": "opus"}
     assert template_command("r", one_role, {"claude"}).endswith("--effort high")
@@ -287,7 +287,7 @@ with tempfile.TemporaryDirectory() as tmp:
     configured_out = run(proj, home, "--configure", input_text=configure_input)
     configured_roles = json.loads((proj / ".agents" / "roles.json").read_text())
     assert configured_roles["roles"]["pm"]["chain"][0] == {
-        "engine": "codex", "model": "tera"
+        "engine": "codex", "model": "gpt-5.6-terra"
     }, "--configure promotes selected engine and model for a role"
     assert any(c["engine"] == "claude" for c in configured_roles["roles"]["pm"]["chain"][1:]), "--configure preserves failover chain"
     assert "Engine [1]:" in configured_out and "Model [" in configured_out, "--configure prompts for engine and model"
@@ -846,8 +846,8 @@ import failover, rotate_worker  # noqa: E402
 from bootstrap import apply_profile  # noqa: E402
 
 core_roles = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
-want = {"ba": ["claude/sonnet", "agy/gemini-3.8-flash", "codex/tera"],
-        "architect": ["claude/opus", "codex/tera", "agy/gemini-3.8-flash"]}
+want = {"ba": ["claude/sonnet", "agy/gemini-3.8-flash", "codex/gpt-5.6-terra"],
+        "architect": ["claude/opus", "codex/gpt-5.6-terra", "agy/gemini-3.8-flash"]}
 for r, w in want.items():
     cfg = core_roles["roles"][r]
     assert [f"{c['engine']}/{c['model']}" for c in cfg["chain"]] == w and cfg["effort"] == "high", f"core {r} chain"

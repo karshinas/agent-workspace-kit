@@ -16,8 +16,8 @@ Ask all of these in a single message before touching files:
    - Presets available:
      - `All Claude`: Anthropic stack (`opus` / `sonnet` / `haiku`), with AGY + Codex fallbacks
      - `All AGY`: Google stack (`gemini-3.8-flash`), with Claude + Codex fallbacks
-     - `All Codex`: OpenAI stack (`tera` / `luna`), with Claude + AGY fallbacks
-     - `Balanced 3-Way Mix`: Claude (`opus`/`sonnet`) Lead/Dev, Codex (`tera`) Reviewer, AGY (`gemini-3.8-flash`) QA/Git-Sync
+     - `All Codex`: OpenAI stack (`gpt-5.6-terra` / `gpt-6-luna`), with Claude + AGY fallbacks
+     - `Balanced 3-Way Mix`: Claude (`opus`/`sonnet`) Lead/Dev, Codex (`gpt-5.6-terra`) Reviewer, AGY (`gemini-3.8-flash`) QA/Git-Sync
      - `Two-Engine Mix`: Pair Claude+AGY, AGY+Codex, or Claude+Codex
      - `Custom`: fine-tune engines and models role-by-role
    Ask: *"Accept balanced role assignments, or choose an engine profile (All AGY, All Claude, All Codex, Two-Engine Mix, or Custom)?"* (saved into `.agents/roles.json`).
@@ -33,7 +33,7 @@ python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --configure     
 agentkit configure                                                                    # quick terminal configuration
 agentkit --preset all-agy                                                             # switch all roles to AGY (gemini-3.8-flash)
 agentkit --preset all-claude                                                          # switch all roles to Claude
-agentkit --preset all-codex                                                           # switch all roles to Codex (tera/luna)
+agentkit --preset all-codex                                                           # switch all roles to Codex (gpt-5.6-terra/gpt-6-luna)
 agentkit --preset claude-agy                                                          # mix of Claude + AGY
 agentkit failover <worker-name>                                                       # failover quota-limited worker to next engine
 ```
