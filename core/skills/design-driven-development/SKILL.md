@@ -43,7 +43,7 @@ Write in `docs/task-plans/<task>/`:
 
 For big tasks, run the code trace and the design walk as two parallel analysis workers, each writing a handoff.
 
-**Ambiguity or missing capability** → Tech Lead sends `NEEDS_USER:` to its parent (forwarded to the PM) → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "..."`) or asks ONE targeted question if minor. Do not assume.
+**Ambiguity or missing capability** → Tech Lead sends `NEEDS_USER:` to its parent (forwarded to the PM) → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "... Send your summary to PM terminal $HC_TERMINAL_ID."`) or asks ONE targeted question if minor. Do not assume.
 
 For large tasks the PM also runs the ephemeral `ba` / `architect` discovery relay (see `pm` §3): it runs the relay *before* the RFC, spawns them, verifies each artifact that specialist owns (BA: `requirements.md`; architect: `architecture.md` + the Proposed ADR), tears them down, and puts the findings both into the RFC for the Go gate and into the Tech Lead's brief as input to this step.
 
