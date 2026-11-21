@@ -21,7 +21,7 @@ Codex's project `PreToolUse` hook adds `--parent "$HC_TERMINAL_ID"` to Bash `hc 
 - **Task-Scoped Terminal Names (Mandatory)**: Name workers `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `interview-<task>`, `dev-<task>-T03`, `rev-<task>-T03`, `qa-<task>-T03`) so concurrent tasks and sessions NEVER collide in Herdr. Keep names within 32 chars (`[a-z0-9-_]`), abbreviating the task slug if necessary.
 - **Labels (`--label`)**: Tag every terminal with `--label task=<task> --label role=<role>`.
 - **Zero Cross-Task Interference**: Agents and coordinators are strictly forbidden from inspecting, sending input to, modifying, or killing terminals that belong to another task slug. You only manage terminals matching your own active task.
-- **Working Tree Isolation (`--cwd`)**: When concurrent tasks exist, run `git-sync` with a dedicated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`). Set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.
+- **Working Tree Isolation (`--cwd`)**: When concurrent tasks exist, run `git-sync` with a dedicated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`). Set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up with `sync-branch` → Worktree Removal (never a bare `git worktree remove`).
 - **Targeted Staging (Ban `git add .` / `git commit -a`)**: Workers must stage only the specific files modified within their ticket's scope (`git add <file1> <file2>`). Running blanket `git add .`, `git add -A`, or `git commit -a` is strictly forbidden to prevent accidental inclusion of untracked files or other workers' changes.
 - **Supervisor:** the PM starts `sup-<alias>` (`agentkit supervise`), which spawns `lead-<alias>` as its child, so the Lead's parent is the supervisor, not the PM. Workers stay children of the Lead.
 - Only if `hc` is missing (`command -v hc` is empty) may you use the engine's native subagent tool, with the same brief and handoff rules.
@@ -79,6 +79,17 @@ hc send <name> "<answer>"  # steer or answer a worker's question
 - A `partial`/`blocked` handoff is never evidence for the next step. Keep it; don't discard partial work.
 - If one worker is blocked, independent workers continue.
 - Never claim a check, test or screenshot ran unless the tool actually ran it.
+
+### Worker Teardown
+
+At ticket close, after the ticket is DONE and committed, end that ticket's workers. Skip it for BLOCKED or HARD-HALT tickets: keep the terminal for inspection (§8).
+
+```bash
+for w in dev-<task>-Txx rev-<task>-Txx qa-<task>-Txx; do hc kill "$w" >/dev/null 2>&1; hc rm "$w" >/dev/null 2>&1; done  # missing names are fine (rc 3); keep the trailing ls as the verdict
+hc ls --all --label task=<task>   # PASS = none of the names above is listed (the Lead and other tickets' workers stay); one listed = FAIL, rerun the loop or report
+```
+
+Not when a worker reports: rework may go back to the same worker. Add any other worker the ticket spawned (e.g. git-sync-<task>) to the list. Never use `hc kill X && hc rm X` here: `hc kill` exits 3 when X is already gone. The loop's exit status is not the verdict; read the `hc ls --all` output.
 
 ## 5. Engine failover (`.agents/roles.json`)
 

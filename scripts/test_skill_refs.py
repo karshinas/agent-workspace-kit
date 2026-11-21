@@ -50,6 +50,16 @@ BLOCK_OWNERS = [
         {"core/references/story-format.md"},
         "House story format body must only be defined in core/references/story-format.md",
     ),
+    (
+        "### Worktree Removal",
+        {"core/skills/sync-branch/SKILL.md"},
+        "Safe worktree removal checklist must only be defined in sync-branch/SKILL.md",
+    ),
+    (
+        "### Worker Teardown",
+        {"core/skills/herdr-protocol/SKILL.md"},
+        "Worker teardown loop must only be defined in herdr-protocol/SKILL.md",
+    ),
 ]
 
 

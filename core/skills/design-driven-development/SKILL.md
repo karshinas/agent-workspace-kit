@@ -96,7 +96,7 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
 3. **QA:** spawn `qa` (`verify-ui`):
    `hc run --bg --name qa-<task>-Txx --label task=<task> --label role=qa qa "..."`
    with PASS/FAIL against criteria and screenshots. Defects → developer → review → QA again.
-4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push.
+4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push. Then run the Worker Teardown (`herdr-protocol` §4).
 5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, sends `NEEDS_USER:` to its parent (forwarded to the PM), PM asks user. Never adjust scope silently.
 
 ### Lead Context Rotation at Boundaries:
@@ -122,7 +122,8 @@ Follow `git-workflow-and-versioning` (+ `sync-branch`) to merge base branch and 
 2. Ask before pushing. Then `git push -u origin feature/<task>` and open PR to base branch.
 3. Set `PROGRESS.md` → `Status: COMPLETE — <date>`.
    The Step 5 pillar updates (ADR → Accepted, map ack, AGENTS.md/CONSTRAINTS.md changes) ship in this same PR.
-4. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
+4. **Cleanup (PM):** when the supervisor's `COMPLETE` line arrives, check once (no loop): `hc ls --label task=<task>` lists no live terminal; otherwise stop and tell the user. Then `hc rm` each `finished` entry in `hc ls --all --label task=<task>`, except the terminals of tickets that `PROGRESS.md` marks BLOCKED or HARD-HALT (kept as evidence). Dispatch `git-sync-<task>` (`--cwd <repo root> --label task=<task> --label role=git-sync`) to run `sync-branch` → Worktree Removal steps 1–4. Don't watch it: when it reports by `hc send`, `hc rm git-sync-<task>` (its handoff is the record); if no report comes, tell the user. After the user reports the PR merged, dispatch it the same way for step 5 only (`git branch -d`), then `hc rm` it.
+5. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
 
 ## Hard rules
 
@@ -147,6 +148,7 @@ Follow `git-workflow-and-versioning` (+ `sync-branch`) to merge base branch and 
 - Reporting checks as green without running the project check commands
 - Pushing branch or opening PR before Step 5 convergence and explicit Step 6 user sign-off
 - Working on a ticket whose dependencies are not marked `DONE`
+- Finished workers left live after a ticket's Close (skipped Worker Teardown)
 
 ## Verification
 

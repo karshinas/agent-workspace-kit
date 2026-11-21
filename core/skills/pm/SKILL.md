@@ -133,7 +133,7 @@ Once the User confirms ("go", "yes", "proceed", "looks good"):
     2. Then run `hc send lead-<alias> "USER_STEERING: <summary>"`.
     3. The same channel carries the Go and answers to `NEEDS_USER`.
     4. The disk write comes first, so a message that lands during a rotation is not lost.
-  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree. Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then start the supervisor again without `--brief`.
+  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree. Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then start the supervisor again without `--brief`. After it exits, do the Cleanup in `design-driven-development` Step 6 (final sweep + Worktree Removal).
 - **Pre-Code / Analysis Skills** (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`): Run directly, produce artifacts, and report.
 - **Small Single-Agent Work** (`incremental-implementation`, `sync-branch`, `status-update`): Needs no Tech Lead; execute directly after approval.
 
