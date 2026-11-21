@@ -6,6 +6,8 @@ Usage:
   agentkit failover <worker-name>
 
 Switches a stalled or quota-limited Herdr worker to the next available engine in its role's failover chain.
+
+Exit codes: 0 done · 1 config/environment error (nothing killed) · 2 chain exhausted · 3 hc run failed (old worker removed)
 """
 
 from __future__ import annotations
@@ -132,6 +134,10 @@ def execute_failover(
 
     engines_cfg = roles_data.get("engines", {})
     available_bins = {name for name, cfg in engines_cfg.items() if shutil.which(cfg.get("bin", name))}
+    if not available_bins:
+        bins = ", ".join(cfg.get("bin", name) for name, cfg in engines_cfg.items())
+        print(f"Error: none of the configured engine binaries ({bins}) is on PATH.")
+        return 1
 
     # Detect current engine
     old = read_terminal(worker_name)
@@ -157,7 +163,7 @@ def execute_failover(
         candidates = chain[current_idx + 1 :] if current_idx >= 0 else chain[1:]
         for candidate in candidates:
             eng = candidate.get("engine")
-            if eng in available_bins or not available_bins:
+            if eng in available_bins:
                 next_entry = candidate
                 break
 
@@ -225,8 +231,9 @@ def execute_failover(
             print(f"  ✓ Failover complete. Worker {worker_name} running on {next_engine}.")
             return 0
         else:
-            print(f"  WARNING: hc run failed ({res.returncode}): {res.stderr.strip()}")
-            return res.returncode
+            print(f"Error: hc run failed (rc {res.returncode}) spawning {worker_name} on {next_engine}: "
+                  f"{res.stderr.strip()}; the old worker was already removed.")
+            return 3
     else:
         print("  'hc' CLI not found on PATH. Run the following command manually:")
         print(f"  {cmd_str} {shlex.quote(brief)}")

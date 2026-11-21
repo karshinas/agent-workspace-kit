@@ -343,7 +343,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "if sys.argv[1] == 'get':\n"
         "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
         "    sys.stdout.write(open(d + '/get.json').read())\n"
-        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(1)\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(int(open(d + '/run_fails').read() or 1))\n"
     )
     (fake / "hc").chmod(0o755)
 
@@ -437,17 +437,22 @@ with tempfile.TemporaryDirectory() as tmp:
     for eng in ("claude", "agy", "codex"):
         (engbin / eng).write_text("#!/bin/sh\n")
         (engbin / eng).chmod(0o755)
+    pyb = tmp / "pybin"  # hermetic PATH tail: only python3 (fake hc shebang), no real engines
+    pyb.mkdir()
+    (pyb / "python3").symlink_to(sys.executable)
     fo_home = tmp / "fohome"
     (fo_home / ".config" / "herdr-core" / "templates").mkdir(parents=True)
     (fo_home / ".config" / "herdr-core" / "templates" / "developer.md").write_text("---\nname: developer\n---\nTMPL-BODY-XYZ\n")
 
-    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None):
+    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None, bins=engbin, run_rc=None):
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
         state.mkdir()
         if old is not None:
             (state / "get.json").write_text(json.dumps(old))
-        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{engbin}{os.pathsep}{base_path or os.environ['PATH']}",
+        if run_rc is not None:
+            (state / "run_fails").write_text(str(run_rc))
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{bins}{os.pathsep}{base_path or os.environ['PATH']}",
                "FAKE_HC_DIR": str(state), "HOME": str(home)}
         env.pop("HC_TERMINAL_ID", None)
         if hc_id:
@@ -488,13 +493,29 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "task=other" in next(l for l in log if l[0] == "run") and "task=tk" not in next(l for l in log if l[0] == "run")
     # N-4: engine binary missing from PATH -> error, nothing killed or spawned (agy is next after claude)
     (engbin / "agy").unlink()
-    code, log, out = failover("--to", "agy", old=fo_old, base_path="/usr/bin:/bin")
+    code, log, out = failover("--to", "agy", old=fo_old, base_path=str(pyb))
     assert code == 1 and "not found on PATH" in out and not any(l[0] in ("kill", "run") for l in log), (code, out, log)
     (engbin / "agy").write_text("#!/bin/sh\n")
     (engbin / "agy").chmod(0o755)
     # 4. exhausted chain (already on the last engine) returns 2 and spawns nothing
     code, log, out = failover(old={**fo_old, "argv": [str(engbin / "codex")]})
     assert code == 2 and not any(l[0] in ("kill", "run") for l in log), (code, log)
+    # T-01a: no configured engine binary on PATH -> rc 1, nothing killed/removed/spawned
+    nobins = tmp / "nobins"
+    nobins.mkdir()
+    code, log, out = failover(old=fo_old, bins=nobins, base_path=str(pyb))
+    assert code == 1 and "none of the configured engine binaries" in out and not any(l[0] in ("kill", "rm", "run") for l in log), (code, out, log)
+    # T-01b: only the LAST chain engine installed -> chosen (not a bare/absent one)
+    lastonly = tmp / "lastonly"
+    lastonly.mkdir()
+    (lastonly / "codex").symlink_to(engbin / "codex")
+    code, log, out = failover(old=fo_old, bins=lastonly, base_path=str(pyb))
+    run_argv = next(l for l in log if l[0] == "run")
+    assert code == 0 and run_argv[run_argv.index("role=developer") + 1] == str(lastonly / "codex"), (code, out, run_argv)
+    # T-01d: hc run fails (rc 2) -> failover rc 3 with the old worker already removed
+    code, log, out = failover(old=fo_old, run_rc=2)
+    assert code == 3 and "hc run failed (rc 2) spawning dev-T01 on agy" in out and "old worker was already removed" in out, (code, out)
+    assert [l[0] for l in log if l[0] in ("kill", "rm", "run")] == ["kill", "rm", "run"], log
 
     # Supervisor (supervise_task.py) with a fake `hc`: per-call `get` sequence (last entry repeats), canned ls/read.
     # The sequence is consumed by EVERY `hc get`, including the startup check (entry 0, prepended below) and the ones
