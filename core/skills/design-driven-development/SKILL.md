@@ -122,7 +122,7 @@ Follow `git-workflow-and-versioning` (+ `sync-branch`) to merge base branch and 
 2. Ask before pushing. Then `git push -u origin feature/<task>` and open PR to base branch.
 3. Set `PROGRESS.md` → `Status: COMPLETE — <date>`.
    The Step 5 pillar updates (ADR → Accepted, map ack, AGENTS.md/CONSTRAINTS.md changes) ship in this same PR.
-4. **Cleanup (PM):** once the supervisor has exited (the Lead tree ends with it), `hc rm` each `finished` entry in `hc ls --all --label task=<task>` (by address; only this task's label). Then dispatch `git-sync-<task>` with `--cwd <repo root>` and `--label task=<task>` to run `sync-branch` → Worktree Removal; the branch is deleted only after the user reports the merge.
+4. **Cleanup (PM):** when the supervisor's `COMPLETE` line arrives, check once (no loop): `hc ls --label task=<task>` lists no live terminal; otherwise stop and tell the user. Then `hc rm` each `finished` entry in `hc ls --all --label task=<task>`, except the terminals of tickets that `PROGRESS.md` marks BLOCKED or HARD-HALT (kept as evidence). Dispatch `git-sync-<task>` (`--cwd <repo root> --label task=<task> --label role=git-sync`) to run `sync-branch` → Worktree Removal steps 1–4. Don't watch it: when it reports by `hc send`, `hc rm git-sync-<task>` (its handoff is the record); if no report comes, tell the user. After the user reports the PR merged, dispatch it the same way for step 5 only (`git branch -d`), then `hc rm` it.
 5. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
 
 ## Hard rules
