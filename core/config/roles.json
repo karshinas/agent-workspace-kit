@@ -83,6 +83,22 @@
         { "engine": "agy", "model": "gemini-3.8-flash" },
         { "engine": "codex", "model": "luna" }
       ]
+    },
+    "ba": {
+      "effort": "high",
+      "chain": [
+        { "engine": "claude", "model": "sonnet" },
+        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "codex", "model": "tera" }
+      ]
+    },
+    "architect": {
+      "effort": "high",
+      "chain": [
+        { "engine": "claude", "model": "opus" },
+        { "engine": "codex", "model": "tera" },
+        { "engine": "agy", "model": "gemini-3.8-flash" }
+      ]
     }
   }
 }

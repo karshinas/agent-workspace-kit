@@ -30,6 +30,8 @@ ROLE_PREFIXES = [
     ("git-sync", re.compile(r"^(git-sync|sync)([-_].*)?$", re.IGNORECASE)),
     ("ticket-analyst", re.compile(r"^(ticket-analyst|analyst)([-_].*)?$", re.IGNORECASE)),
     ("interviewer", re.compile(r"^(interviewer|interview)([-_].*)?$", re.IGNORECASE)),
+    ("ba", re.compile(r"^ba([-_].*)?$", re.IGNORECASE)),
+    ("architect", re.compile(r"^(architect|arch)([-_].*)?$", re.IGNORECASE)),
     ("pm", re.compile(r"^pm([-_].*)?$", re.IGNORECASE)),
 ]
 
