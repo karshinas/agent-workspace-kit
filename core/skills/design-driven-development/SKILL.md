@@ -122,7 +122,8 @@ Follow `git-workflow-and-versioning` (+ `sync-branch`) to merge base branch and 
 2. Ask before pushing. Then `git push -u origin feature/<task>` and open PR to base branch.
 3. Set `PROGRESS.md` → `Status: COMPLETE — <date>`.
    The Step 5 pillar updates (ADR → Accepted, map ack, AGENTS.md/CONSTRAINTS.md changes) ship in this same PR.
-4. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
+4. **Cleanup (PM):** once the supervisor has exited (the Lead tree ends with it), `hc rm` each `finished` entry in `hc ls --all --label task=<task>` (by address; only this task's label). Then dispatch `git-sync-<task>` with `--cwd <repo root>` and `--label task=<task>` to run `sync-branch` → Worktree Removal; the branch is deleted only after the user reports the merge.
+5. PM final report: What was built · Files changed · How it works · Decisions & trade-offs · Checks · Remaining work / risks · PR links.
 
 ## Hard rules
 
