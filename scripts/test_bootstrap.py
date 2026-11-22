@@ -67,12 +67,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not list(proj.rglob("__pycache__")), "no pycache copied"
     assert (home / ".config" / "herdr-core" / "templates" / "pm.md").exists(), "herdr templates"
     assert (home / ".config" / "herdr-core" / "templates" / "interviewer.md").exists(), "interviewer template"
+    assert (home / ".config" / "herdr-core" / "templates" / "supervisor.md").exists(), "supervisor template"
     pm_template = (home / ".config" / "herdr-core" / "templates" / "pm.md").read_text()
     assert "command: " in pm_template and not pm_template.startswith("command: None"), "herdr template command dynamically resolved"
     interviewer_template = (home / ".config" / "herdr-core" / "templates" / "interviewer.md").read_text()
     assert "command: " in interviewer_template and not interviewer_template.startswith("command: None"), "interviewer template command dynamically resolved"
+    supervisor_template = (home / ".config" / "herdr-core" / "templates" / "supervisor.md").read_text()
+    assert "command: " in supervisor_template and not supervisor_template.startswith("command: None"), "supervisor template command dynamically resolved"
     fresh_roles = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
-    for r, flags in (("ba", "--model sonnet --effort high"), ("architect", "--model opus --effort high")):
+    for r, flags in (("ba", "--model sonnet --effort high"), ("architect", "--model opus --effort high"), ("supervisor", "--model haiku --effort low")):
         assert tpl_cmd(home, r) == f"command: claude --dangerously-skip-permissions {flags}", f"{r} template command"
         assert tpl_cmd(home, r) == want_cmd(fresh_roles, r), f"{r} template matches roles.json"
     assert all((proj / "docs" / f"codebase-map.{e}").exists() for e in ("json", "md", "html")), "map written"
@@ -861,6 +864,9 @@ for p_, first in (("all-claude", "claude"), ("all-agy", "agy"), ("all-codex", "c
     assert all(c["chain"][0]["engine"] == first for c in a["roles"].values()), f"{p_} first engine"
 assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "mix")["roles"]["architect"]["chain"]] == ["claude", "codex", "agy"], "mix architect order"
 assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "claude-codex")["roles"]["ba"]["chain"]] == ["codex", "claude", "agy"], "claude-codex ba order"
+assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "claude-agy")["roles"]["supervisor"]["chain"]] == ["claude", "agy", "codex"], "claude-agy supervisor order"
+assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "agy-codex")["roles"]["supervisor"]["chain"]] == ["agy", "codex", "claude"], "agy-codex supervisor order"
+assert [c["engine"] for c in apply_profile(copy.deepcopy(core_roles), "claude-codex")["roles"]["supervisor"]["chain"]] == ["codex", "claude", "agy"], "claude-codex supervisor order"
 
 for mod in (failover, rotate_worker):
     for name, role in {"ba-x": "ba", "architect-x": "architect", "rev-x": "reviewer", "interview-x": "interviewer",
