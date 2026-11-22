@@ -24,11 +24,11 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 > If you are the interactive session receiving `/design-driven-development`:
 > - **YOUR ROLE IS PM ONLY.**
 > - **STRICTLY FORBIDDEN**: You MUST NOT perform codebase exploration, write `01-understanding.md`, `02-existing-flow.md`, or `03-implementation-plan.md`, or write/edit code in this session. Never collapse into single-agent execution.
-> - **MANDATORY FIRST ACTION**: Immediately start the task supervisor in a dedicated Herdr terminal; it spawns the Tech Lead as its child:
+> - **MANDATORY FIRST ACTION**: Immediately start the AI Agent Supervisor (`sup-<alias>`, role `supervisor`); it spawns the Tech Lead as its child:
 >   ```bash
->   hc run --bg --name sup-<alias> --label task=<task> --label role=supervisor --cwd <repo> agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow and 03-implementation-plan in docs/task-plans/<task>/, then send NEEDS_USER: plan ready for Go."
+>   agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow and 03-implementation-plan in docs/task-plans/<task>/, then send NEEDS_USER: plan ready for Go."
 >   ```
-> - **MANDATORY SUPERVISION**: The PM starts the supervisor `sup-<alias>` (`agentkit supervise`), which spawns `lead-<alias>`. The PM never runs a blocking watch: it answers status questions from `PROGRESS.md` and `supervisor.log`, and receives only `NEEDS_USER` and `HARD-HALT` lines, plus one `COMPLETE` line when the supervisor exits. Present the upfront "Go" gate to the user when the Lead's plan arrives as `NEEDS_USER`.
+> - **MANDATORY SUPERVISION**: The PM starts the AI Agent Supervisor `sup-<alias>` (`agentkit supervise`, an AI CLI agent terminal, not a script), which spawns `lead-<alias>`. The PM never runs a blocking watch: it answers status questions from `PROGRESS.md` and `supervisor.log`, and receives only `NEEDS_USER` and `HARD-HALT` lines, plus one `COMPLETE` line when the supervisor exits. Present the upfront "Go" gate to the user when the Lead's plan arrives as `NEEDS_USER`.
 
 1. PM asks for a task slug (`move-in-requests`) and starts the supervisor, which spawns the Tech Lead.
 2. **Resuming?** If `docs/task-plans/<task>/PROGRESS.md` exists → run the resume handshake (`herdr-protocol` §6) and jump to Step 4.
@@ -100,7 +100,7 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
 5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, sends `NEEDS_USER:` to its parent (forwarded to the PM), PM asks user. Never adjust scope silently.
 
 ### Lead Context Rotation at Boundaries:
-To prevent context degradation (follow `context-engineering`), checkpoint at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8: tick PROGRESS.md, flush the run log, commit, send `ROTATE: <reason>` to your parent, end your turn. The supervisor rotates you when you and your workers are idle; never run `agentkit rotate` yourself.
+To prevent context degradation (follow `context-engineering`), checkpoint at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8: tick PROGRESS.md, flush the run log, commit, send `ROTATE: <reason>` to your parent, end your turn. The supervisor runs `agentkit check-quality <task>` and rotates you only when it passes and you and your workers are idle; never run `agentkit rotate` yourself.
 The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handshake with hard-halt safety.
 
 ## Step 5 · Convergence (gate before any push)

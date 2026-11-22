@@ -58,8 +58,8 @@ When a human user provides feedback, steering, or priority changes during execut
 
 * **Format**: `USER_STEERING: <instruction>`
 * **Supervisor Action**:
-  1. Record steering directive in `docs/task-plans/<task>/clarifications.md` under a `## User Steering` section.
-  2. Append structured record to `docs/task-plans/<task>/steering.jsonl` with timestamp and sequential steering ID (`S-01`, `S-02`, ...).
+  1. Persist it: `agentkit persist-steering <task> --text "<instruction>" --from <pm>`. It appends to `docs/task-plans/<task>/clarifications.md` under `## Steering Updates` and to `steering.jsonl` with a sequential ID (`S-01`, `S-02`, ...).
+  2. Do not write those files by hand.
   3. Send immediate receipt acknowledgment back to PM:
      ```bash
      hc send <pm> "sup-<task>: ACK S-n: <summary>"
@@ -91,6 +91,13 @@ The Supervisor continuously reads and processes inbound messages from `lead-<tas
 * **`ROTATE: <reason>`**:
   - The Lead requests context rotation (e.g., phase boundary reached, ticket threshold hit, or context size trigger).
   - Action: Trigger the **4-Point Pre-Rotation Quality Audit Gate** (§3). Do not rotate until all gates pass.
+* **Completion** — when `docs/task-plans/<task>/PROGRESS.md` says `Status: COMPLETE` and the Lead is idle:
+  - Action: send one line to the PM, log `COMPLETE <task>` to `supervisor.log`, then exit:
+    ```bash
+    hc send <pm> "COMPLETE: <task>"
+    ```
+* **`HARD-HALT: <reason>`** — raised by you when a rotation, failover or Lead restart fails, or the plan or `PROGRESS.md` is corrupt:
+  - Action: `hc send <pm> "HARD-HALT: <reason>"`, log it to `supervisor.log`, never retry, and keep running (log and forward only) so the task tree and on-disk state survive. Human or PM intervention is required (`herdr-protocol` §8).
 * **Routine Updates (Untagged messages)**:
   - Action: Append timestamped progress notes to `docs/task-plans/<task>/supervisor.log`.
 
@@ -100,44 +107,12 @@ The Supervisor continuously reads and processes inbound messages from `lead-<tas
 
 Before accepting a `ROTATE` request or replacing a Tech Lead, the Supervisor acts as a strict quality gatekeeper. Context rotation wipes the running terminal context; therefore, all work must be clean, attributable, and verified on disk.
 
-```
-       Lead sends 'ROTATE: <reason>'
-                     │
-                     ▼
-  ┌─────────────────────────────────────┐
-  │ Gate 1: git status clean?           │──No──> Refuse: "Uncommitted changes"
-  └──────────────────┬──────────────────┘
-                     │ Yes
-  ┌──────────────────▼──────────────────┐
-  │ Gate 2: Author attribution clean?   │──No──> Refuse: "Lead directly implemented"
-  └──────────────────┬──────────────────┘
-                     │ Yes
-  ┌──────────────────▼──────────────────┐
-  │ Gate 3: Project checks pass 100%?   │──No──> Refuse: "Broken checks"
-  └──────────────────┬──────────────────┘
-                     │ Yes
-  ┌──────────────────▼──────────────────┐
-  │ Gate 4: PROGRESS.md consistent?     │──No──> Refuse: "Board out of sync"
-  └──────────────────┬──────────────────┘
-                     │ Yes
-                     ▼
-          Approve & Rotate Lead
-```
+Run `agentkit check-quality <task>` (`scripts/check_quality.py`, exit 0 = all pass; `--json` for details). It is the single definition of the gates:
 
-### Gate Execution Checklist
-
-1. **Gate 1 — Working Tree Cleanliness**:
-   - Execute: `git status --porcelain` inside the task worktree.
-   - Requirement: Output must be empty (clean working tree). All ticket work must be committed. No stray or uncommitted code files may exist.
-2. **Gate 2 — Author Attribution & Anti-Substitution Audit**:
-   - Execute: `git log -n 5 --pretty=format:"%an <%ae>"` inside the worktree.
-   - Requirement: Verify that no commits were authored by `lead-*` or `pm`. All ticket changes must be committed by worker roles (`developer` or `git-sync`).
-3. **Gate 3 — Check Suite Execution**:
-   - Execute: Project check commands specified in `AGENTS.md` (e.g. `python3 scripts/test_bootstrap.py && python3 scripts/test_map_workspace.py && python3 scripts/test_skill_refs.py && python3 -m unittest scripts/test_autofill.py scripts/test_hud.py scripts/test_install.py`).
-   - Requirement: Check suite must exit with code 0 (100% green).
-4. **Gate 4 — Board & Artifact Consistency**:
-   - Inspect: `docs/task-plans/<task>/PROGRESS.md`.
-   - Requirement: Completed tickets must be marked `[x]`, review and QA status noted, and handoff references recorded.
+1. **Gate 1 — Check suite:** the project check commands from `AGENTS.md` pass.
+2. **Gate 2 — Clean tree:** the task worktree has no uncommitted changes (only `docs/task-plans/<task>/` is permitted).
+3. **Gate 3 — Scope isolation:** on `feature/<task>` or in `.worktrees/<task>`, with no cross-task file modifications.
+4. **Gate 4 — Commit hygiene:** commits follow Conventional Commits and none is authored by `lead-*` or `pm`.
 
 ### Audit Outcome
 
@@ -148,6 +123,12 @@ Before accepting a `ROTATE` request or replacing a Tech Lead, the Supervisor act
   ```
 - **Pass on All Gates**:
   Log gate approval to `docs/task-plans/<task>/supervisor.log` and proceed to rotation.
+
+---
+
+## 3b. Start-up: Lead missing → cold resume
+
+On start, check `hc get <lead> --json`. If the Lead is not live (for example after `hc kill sup-<alias>` and a restart of `agentkit supervise` without `--brief`), spawn it with a cold-resume brief (same wording as `rotate_worker.resume_brief`: resume from `PROGRESS.md`, inspect `git diff`, report to the parent, honour the Gate line), parented to your own address, and log `RESTART <lead>` to `supervisor.log`. A second failure is a `HARD-HALT`.
 
 ---
 
