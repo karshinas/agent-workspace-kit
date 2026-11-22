@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Background supervisor for one task's Tech Lead (plain Python, not an agent).
+"""Background supervisor for one task's Tech Lead (agent or mechanical loop).
 
 Usage:
-  agentkit supervise <task> --lead <name> --pm <terminal> [--brief "<lead brief>"] [--target .] [--interval 2] [--dry-run]
-  python3 scripts/supervise_task.py <task> --lead lead-<alias> --pm <id>
+  agentkit supervise <task> --lead <name> --pm <terminal> [--brief "<lead brief>"] [--target .] [--mode agent|script] [--interval 2] [--dry-run]
+  python3 scripts/supervise_task.py <task> --lead lead-<alias> --pm <id> [--mode agent|script]
 
 Spawns the Lead as its own child, reads the Lead's tagged `hc send` lines from stdin
 (NEEDS_USER: -> forwarded to the PM, ROTATE: -> rotate when idle, no tag -> log only),
@@ -60,6 +60,7 @@ class Supervisor:
         self.task, self.lead, self.pm, self.brief = a.task, a.lead, a.pm, a.brief
         self.target = Path(a.target).resolve()
         self.interval, self.dry = a.interval, a.dry_run
+        self.mode = getattr(a, "mode", "script")
         self.plan = self.target / "docs" / "task-plans" / self.task
         self.me = "sup-" + self.lead.removeprefix("lead-")
         self.rotate_pending = False
@@ -308,6 +309,93 @@ class Supervisor:
         return 0
 
 
+def spawn_agent_supervisor(a: argparse.Namespace) -> int:
+    target = Path(a.target).resolve()
+    task = a.task
+    lead = a.lead
+    pm = a.pm
+    sup_name = "sup-" + lead.removeprefix("lead-")
+
+    if a.dry_run:
+        print(f"[dry-run] would run: hc run --bg --name {sup_name} --cwd {target} --label task={task} --label role=supervisor supervisor <brief>")
+        if a.brief:
+            print(f"[dry-run] would run: hc run --bg --name {lead} --cwd {target} --label task={task} --label role=tech-lead tech-lead <brief>")
+        return 0
+
+    sup_info = read_terminal(sup_name)
+    if sup_info is not None and sup_info.get("state") == "live":
+        print(f"Error: terminal '{sup_name}' is already live.", file=sys.stderr)
+        return 1
+
+    sup_brief = (
+        f"You are the AI Supervisor for task {task} ({sup_name}). "
+        f"Your Tech Lead is {lead}. Your PM is {pm}. "
+        f"Target repo: {target}. "
+        f"Follow core/skills/ai-agent-supervisor/SKILL.md: "
+        f"actively supervise {lead}, route event messages (forward NEEDS_USER: to PM {pm}, append USER_STEERING: to clarifications.md and relay to {lead}), "
+        f"enforce the 4-point pre-rotation quality gate on ROTATE:, execute stateless rotation handshakes, "
+        f"and proactively unstick prompts, failovers, and stalls."
+    )
+
+    sup_cmd = [
+        "hc", "run", "--bg",
+        "--name", sup_name,
+        "--cwd", str(target),
+        "--label", f"task={task}",
+        "--label", "role=supervisor",
+        "supervisor",
+        sup_brief,
+    ]
+    try:
+        res = subprocess.run(sup_cmd, capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            print(f"Error: could not spawn supervisor {sup_name}: {res.stderr.strip()}", file=sys.stderr)
+            return res.returncode
+    except OSError as e:
+        print(f"Error: failed to execute hc: {e}", file=sys.stderr)
+        return 127
+
+    plan_dir = target / "docs" / "task-plans" / task
+    log_file = plan_dir / "supervisor.log"
+
+    def write_log(kind: str, text: str = "") -> None:
+        try:
+            plan_dir.mkdir(parents=True, exist_ok=True)
+            line = f"{datetime.now().astimezone().isoformat(timespec='seconds')} {kind} {text}".rstrip()
+            with open(log_file, "a") as f:
+                f.write(line + "\n")
+        except OSError as e:
+            print(f"supervisor.log unwritable ({e})", file=sys.stderr)
+
+    if a.brief:
+        lead_info = read_terminal(lead)
+        if lead_info is not None and lead_info.get("state") == "live":
+            write_log("ATTACHED", lead)
+        else:
+            lead_cmd = [
+                "hc", "run", "--bg",
+                "--name", lead,
+                "--cwd", str(target),
+                "--label", f"task={task}",
+                "--label", "role=tech-lead",
+                "tech-lead",
+                a.brief,
+            ]
+            try:
+                res_lead = subprocess.run(lead_cmd, capture_output=True, text=True, check=False)
+                if res_lead.returncode != 0:
+                    print(f"Error: could not spawn lead {lead}: {res_lead.stderr.strip()}", file=sys.stderr)
+                    return res_lead.returncode
+                write_log("SPAWNED", lead)
+            except OSError as e:
+                print(f"Error: failed to execute hc for lead: {e}", file=sys.stderr)
+                return 127
+
+    write_log("SPAWNED", f"{sup_name} (mode: agent)")
+    print(f"Spawned AI Supervisor {sup_name} (role: supervisor) for task {task}")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="Supervise one task's Tech Lead: tag relay, rotation, failover, restart.")
     p.add_argument("task")
@@ -317,7 +405,12 @@ def main() -> int:
     p.add_argument("--target", default=".", help="repo root (default: current)")
     p.add_argument("--interval", type=float, default=2.0)
     p.add_argument("--dry-run", action="store_true", help="one pass; print decisions, no run/kill/send")
+    p.add_argument("--mode", choices=["agent", "script"], default="script",
+                   help="supervision mode: 'agent' spawns AI CLI supervisor terminal; 'script' runs mechanical Python loop (default: script)")
     a = p.parse_args()
+
+    if a.mode == "agent":
+        return spawn_agent_supervisor(a)
 
     if not a.dry_run and not os.environ.get("HC_TERMINAL_ID"):
         print("Error: HC_TERMINAL_ID is unset; start the supervisor as a Herdr terminal so the Lead's reports reach it.", file=sys.stderr)

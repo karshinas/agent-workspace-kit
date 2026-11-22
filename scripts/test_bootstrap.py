@@ -660,6 +660,34 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 0 and not [r for r in rows if r[0] in ("run", "kill", "rm", "send")], rows
     assert "would run: hc run" in out and "would run: hc send pm1" in out and "rotation simulation" in out and not slog, out
 
+    # 13b. --mode script --dry-run: retains existing script dry-run behavior
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle")], "--mode", "script", "--dry-run", stdin="NEEDS_USER: x\nROTATE: y\n", ls=done)
+    assert code == 0 and not [r for r in rows if r[0] in ("run", "kill", "rm", "send")], rows
+    assert "would run: hc run" in out and "would run: hc send pm1" in out, out
+
+    # 13c. --mode agent --dry-run: prints supervisor dry-run with role=supervisor and exits 0
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle")], "--mode", "agent", "--dry-run")
+    assert code == 0 and not [r for r in rows if r[0] in ("run", "kill", "rm", "send")], rows
+    assert "[dry-run] would run: hc run" in out and "role=supervisor" in out and "sup-st" in out, out
+
+    # 13d. --mode agent execution: spawns supervisor and lead, logs to supervisor.log, prints confirmation
+    code, rows, slog, out, _, _ = supervise([None, mk_lead("idle")], "--mode", "agent")
+    assert code == 0, (code, out)
+    assert "Spawned AI Supervisor sup-st (role: supervisor) for task st" in out, out
+    assert "SPAWNED sup-st (mode: agent)" in slog, slog
+    sup_runs = [r for r in cmds(rows, "run") if "role=supervisor" in r]
+    assert len(sup_runs) == 1, rows
+    assert sup_runs[0][:8] == ["run", "--bg", "--name", "sup-st", "--cwd", str(srepo.resolve()), "--label", "task=st"], sup_runs
+
+    # 13e. --mode agent when supervisor is already live: refuse to start
+    code, rows, _, _, err, _ = supervise([{"state": "live", "name": "sup-st"}], "--mode", "agent", start_live=True)
+    assert code == 1 and "already live" in err and not cmds(rows, "run"), (code, err, rows)
+
+    # 13f. --mode agent when lead is already live: logs ATTACHED and does not respawn lead
+    code, rows, slog, out, _, _ = supervise([mk_lead("idle")], "--mode", "agent")
+    assert code == 0 and "ATTACHED lead-st" in slog and "SPAWNED sup-st (mode: agent)" in slog, (code, slog)
+    assert len(cmds(rows, "run")) == 1 and "role=supervisor" in cmds(rows, "run")[0], rows
+
     # 14. a Lead failed over onto agy rotates through failover (to_engine=agy), keeping parent and the role template
     code, rows, slog, out, _, _ = supervise([mk_lead("idle", **agy_lead)], stdin="ROTATE: cp\n", ls=done)
     run_argv = cmds(rows, "run")[1]
@@ -766,6 +794,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # bootstrap.py dispatches `agentkit supervise`
     sup_help = subprocess.run([sys.executable, str(BOOTSTRAP), "supervise", "--help"], capture_output=True, text=True)
     assert sup_help.returncode == 0 and "--lead" in sup_help.stdout, sup_help
+    assert "--mode" in sup_help.stdout and "agent" in sup_help.stdout and "script" in sup_help.stdout, sup_help
 
     # Test Doctor subcommand via bootstrap.py
     doctor_out = subprocess.run([
