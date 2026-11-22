@@ -21,7 +21,7 @@ Read by every engine: **Claude Code**, **Google Antigravity (AGY)** and **OpenAI
 | Base branch (PRs target it, features branch from it) | `master` |
 | Package manager | `python3` / `pip3` |
 | Repos / apps (paths from the workspace root) | `./` |
-| Check commands (must pass before any commit) | `python3 scripts/test_bootstrap.py && python3 scripts/test_map_workspace.py && python3 scripts/test_skill_refs.py && python3 -m unittest scripts/test_autofill.py scripts/test_hud.py scripts/test_install.py` |
+| Check commands (must pass before any commit) | `python3 scripts/test_bootstrap.py && python3 scripts/test_map_workspace.py && python3 scripts/test_skill_refs.py && python3 -m unittest scripts/test_autofill.py scripts/test_hud.py scripts/test_install.py scripts/test_supervisor_agent.py` |
 | Design reference (Figma file, prototype URL or `designs/` folder) | none |
 | Local URLs + test login (for QA / Playwright) | none |
 | Migration folders | none |
