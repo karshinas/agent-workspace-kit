@@ -902,4 +902,149 @@ for mod in (failover, rotate_worker):
                        "dev-x": "developer", "lead-x": "tech-lead", "qa-x": "qa", "pm": "pm"}.items():
         assert mod.infer_role(name) == role, f"{mod.__name__}.infer_role({name!r})"
 
+# --- Ticket T-05: Quality Verification & Steering Persistence Helpers Tests ---
+from persist_steering import persist_steering  # noqa: E402
+from check_quality import check_quality  # noqa: E402
+
+with tempfile.TemporaryDirectory() as qtmp:
+    qtmp = Path(qtmp)
+    task_name = "test-steering-task"
+
+    # 1. Test persist_steering
+    ev1 = persist_steering(task_name, "Steer 1 directive", sender="pm", target=qtmp)
+    assert ev1["seq"] == 1 and ev1["id"] == "S-01" and ev1["sender"] == "pm"
+    st_jsonl = qtmp / "docs" / "task-plans" / task_name / "steering.jsonl"
+    st_md = qtmp / "docs" / "task-plans" / task_name / "clarifications.md"
+    assert st_jsonl.exists() and st_md.exists()
+    lines = [json.loads(l) for l in st_jsonl.read_text().splitlines() if l.strip()]
+    assert len(lines) == 1 and lines[0]["text"] == "Steer 1 directive"
+    assert "## Steering Updates" in st_md.read_text() and "[S-01]" in st_md.read_text()
+
+    ev2 = persist_steering(task_name, "Steer 2 directive", sender="human", target=qtmp)
+    assert ev2["seq"] == 2 and ev2["id"] == "S-02"
+    lines2 = [json.loads(l) for l in st_jsonl.read_text().splitlines() if l.strip()]
+    assert len(lines2) == 2 and lines2[1]["seq"] == 2
+    assert "[S-02]" in st_md.read_text() and "(from human)" in st_md.read_text()
+
+    # Test agentkit persist-steering CLI
+    proc_cli = subprocess.run(
+        [sys.executable, str(BOOTSTRAP), "persist-steering", task_name, "--text", "Steer 3 from CLI", "--target", str(qtmp)],
+        capture_output=True,
+        text=True,
+    )
+    assert proc_cli.returncode == 0, f"persist-steering CLI failed: {proc_cli.stderr}"
+    lines3 = [json.loads(l) for l in st_jsonl.read_text().splitlines() if l.strip()]
+    assert len(lines3) == 3 and lines3[2]["seq"] == 3 and lines3[2]["text"] == "Steer 3 from CLI"
+
+    # Non-ASCII steering text round-trips; a second persist re-reads the jsonl as UTF-8
+    ev_u = persist_steering(task_name, "caf\u00e9 \u2014 \u201cquoted\u201d \U0001F680", sender="pm", target=qtmp)
+    ev_u2 = persist_steering(task_name, "next", sender="pm", target=qtmp)
+    assert ev_u2["seq"] == ev_u["seq"] + 1
+    assert json.loads(st_jsonl.read_text(encoding="utf-8").splitlines()[-2])["text"] == ev_u["text"]
+
+    # 2. Test check_quality (all 4 gates pass)
+    git_repo = qtmp / "repo"
+    git_repo.mkdir()
+    git(git_repo, "init", "-q", "-b", "master")
+    git(git_repo, "config", "user.name", "Developer")
+    git(git_repo, "config", "user.email", "dev@example.com")
+    (git_repo / "AGENTS.md").write_text(
+        "| Fact | Value |\n"
+        "|---|---|\n"
+        "| Base branch (PRs target it, features branch from it) | `master` |\n"
+        "| Check commands (must pass before any commit) | `python3 -c 'exit(0)'` |\n"
+    )
+    git(git_repo, "add", "AGENTS.md")
+    git(git_repo, "commit", "-q", "-m", "chore: initial commit")
+    git(git_repo, "checkout", "-q", "-b", "feature/my-task")
+    (git_repo / "app.py").write_text("print('hello')\n")
+    git(git_repo, "add", "app.py")
+    git(git_repo, "commit", "-q", "-m", "feat(app): add application script")
+
+    # Clean working tree + permitted task artifact
+    task_notes = git_repo / "docs" / "task-plans" / "my-task" / "PROGRESS.md"
+    task_notes.parent.mkdir(parents=True, exist_ok=True)
+    task_notes.write_text("# Progress\n")
+
+    res_pass = check_quality("my-task", target=git_repo)
+    assert res_pass["passed"] is True, f"Expected all gates to pass: {res_pass}"
+    assert res_pass["gates"]["gate1_checks"]["passed"] is True
+    assert res_pass["gates"]["gate2_clean_tree"]["passed"] is True
+    assert res_pass["gates"]["gate3_scope_isolation"]["passed"] is True
+    assert res_pass["gates"]["gate4_commit_hygiene"]["passed"] is True
+
+    # 3. Test check_quality failure scenarios
+    # Gate 1 fail: Check commands fail
+    (git_repo / "AGENTS.md").write_text(
+        "| Fact | Value |\n"
+        "|---|---|\n"
+        "| Base branch (PRs target it, features branch from it) | `master` |\n"
+        "| Check commands (must pass before any commit) | `python3 -c 'exit(1)'` |\n"
+    )
+    git(git_repo, "add", "AGENTS.md")
+    git(git_repo, "commit", "-q", "-m", "chore: fail check command")
+    res_g1_fail = check_quality("my-task", target=git_repo)
+    assert res_g1_fail["passed"] is False
+    assert res_g1_fail["gates"]["gate1_checks"]["passed"] is False
+
+    # Restore passing check command
+    (git_repo / "AGENTS.md").write_text(
+        "| Fact | Value |\n"
+        "|---|---|\n"
+        "| Base branch (PRs target it, features branch from it) | `master` |\n"
+        "| Check commands (must pass before any commit) | `python3 -c 'exit(0)'` |\n"
+    )
+    git(git_repo, "add", "AGENTS.md")
+    git(git_repo, "commit", "-q", "-m", "chore: restore check command")
+
+    # Gate 2 fail: Dirty working tree (uncommitted codebase file)
+    (git_repo / "untracked.py").write_text("# dirty")
+    res_g2_fail = check_quality("my-task", target=git_repo)
+    assert res_g2_fail["passed"] is False
+    assert res_g2_fail["gates"]["gate2_clean_tree"]["passed"] is False
+    (git_repo / "untracked.py").unlink()
+
+    # Gate 2: a directory-level status entry outside the task prefix must fail
+    # (real git emits file paths with -u, so stub git status to hit the dir branch)
+    import check_quality as _cq
+    (git_repo / "docs" / "other").mkdir(parents=True)
+    (git_repo / "docs" / "other" / "x.md").write_text("x")
+    _real_co = _cq.subprocess.check_output
+    _cq.subprocess.check_output = lambda *a, **k: "?? docs/\n"
+    try:
+        res_dir = _cq.check_gate2_clean_tree(git_repo, "my-task")
+    finally:
+        _cq.subprocess.check_output = _real_co
+    assert res_dir["passed"] is False, res_dir
+    shutil.rmtree(git_repo / "docs" / "other")
+
+    # Gate 3 fail: Wrong branch / scope isolation
+    git(git_repo, "checkout", "-q", "-b", "random-branch")
+    res_g3_fail = check_quality("my-task", target=git_repo)
+    assert res_g3_fail["passed"] is False
+    assert res_g3_fail["gates"]["gate3_scope_isolation"]["passed"] is False
+    git(git_repo, "checkout", "-q", "feature/my-task")
+
+    # Gate 4 fail: Invalid commit format
+    (git_repo / "dummy.txt").write_text("dummy")
+    git(git_repo, "add", "dummy.txt")
+    git(git_repo, "commit", "-q", "-m", "invalid commit format not conventional")
+    res_g4_format_fail = check_quality("my-task", target=git_repo)
+    assert res_g4_format_fail["passed"] is False
+    assert res_g4_format_fail["gates"]["gate4_commit_hygiene"]["passed"] is False
+
+    # Gate 4 fail: Lead direct implementation author attribution
+    git(git_repo, "commit", "--amend", "-q", "--author=lead-my-task <lead@example.com>", "-m", "feat: valid conventional commit")
+    res_g4_author_fail = check_quality("my-task", target=git_repo)
+    assert res_g4_author_fail["passed"] is False
+    assert res_g4_author_fail["gates"]["gate4_commit_hygiene"]["passed"] is False
+    assert len(res_g4_author_fail["gates"]["gate4_commit_hygiene"]["author_violations"]) > 0
+
+    # 4. Verify CLI subcommands and --help
+    help_cq = subprocess.run([sys.executable, str(BOOTSTRAP), "check-quality", "--help"], capture_output=True, text=True)
+    assert help_cq.returncode == 0 and "Pre-Rotation Quality Gate" in help_cq.stdout
+
+    help_ps = subprocess.run([sys.executable, str(BOOTSTRAP), "persist-steering", "--help"], capture_output=True, text=True)
+    assert help_ps.returncode == 0 and "Persist human / PM steering" in help_ps.stdout
+
 print("bootstrap self-check: OK")

@@ -7,6 +7,8 @@ Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--install
        agentkit rotate <worker-name> [--task TASK] [--dry-run]
        agentkit watch <worker-name>
        agentkit supervise <task> --lead <name> --pm <terminal> [--brief "<lead brief>"] [--target .] [--dry-run]
+       agentkit check-quality <task> [--target .] [--json]
+       agentkit persist-steering <task> --text "<message>" [--from <sender>] [--target .]
        agentkit doctor
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
@@ -949,6 +951,14 @@ if __name__ == "__main__":
     if raw_args and raw_args[0] == "supervise":
         supervise_script = KIT_ROOT / "scripts" / "supervise_task.py"
         res = subprocess.run([sys.executable, str(supervise_script), *raw_args[1:]])
+        sys.exit(res.returncode)
+    if raw_args and raw_args[0] == "check-quality":
+        check_quality_script = KIT_ROOT / "scripts" / "check_quality.py"
+        res = subprocess.run([sys.executable, str(check_quality_script), *raw_args[1:]])
+        sys.exit(res.returncode)
+    if raw_args and raw_args[0] == "persist-steering":
+        persist_steering_script = KIT_ROOT / "scripts" / "persist_steering.py"
+        res = subprocess.run([sys.executable, str(persist_steering_script), *raw_args[1:]])
         sys.exit(res.returncode)
     if raw_args and raw_args[0] in ("voice", "voice-prompt"):
         voice_script = KIT_ROOT / "scripts" / "voice_prompt.py"
