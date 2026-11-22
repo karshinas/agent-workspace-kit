@@ -7,6 +7,8 @@ Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--install
        agentkit rotate <worker-name> [--task TASK] [--dry-run]
        agentkit watch <worker-name>
        agentkit supervise <task> --lead <name> --pm <terminal> [--brief "<lead brief>"] [--target .] [--dry-run]
+       agentkit check-quality <task> [--target .] [--json]
+       agentkit persist-steering <task> --text "<message>" [--from <sender>] [--target .]
        agentkit doctor
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
@@ -588,7 +590,7 @@ def update_governance_rules(target: Path) -> None:
                 updated_sec3 = (
                     "## 3. Multi-agent work (Herdr)\n\n"
                     "When `hc` is on `PATH`, follow the `herdr-protocol` skill. The rules that never bend:\n\n"
-                    "> **Mandatory top-level dispatch gate (PM session never executes):** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the task-scoped Tech Lead via `hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead \"...\"` and actively supervise with `agentkit watch lead-<task>`.\n"
+                    "> **Mandatory top-level dispatch gate (PM session never executes):** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the AI Agent Supervisor via `agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief \"...\"` (it spawns and supervises `lead-<alias>`; the PM never runs a blocking watch).\n"
                     "> **Task-scoped terminal naming & zero cross-task interference:** Name every worker `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `dev-<task>-T01`, `rev-<task>-T01`, `qa-<task>-T01`, `interview-<task>`) with `--label task=<task>`. Sessions and agents are STRICTLY FORBIDDEN from reading, sending input to, modifying, or killing terminals belonging to another task.\n"
                     "> **Working Tree Isolation (`.worktrees/`):** When concurrent tasks run, provision an isolated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`) and set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.\n"
                     "> **Targeted Staging (Never blanket `git add .`):** Never run blanket `git add .`, `git add -A`, or `git commit -a`. Only stage the specific files within the ticket's scope (`git add <file1> <file2>`).\n"
@@ -613,7 +615,7 @@ def update_governance_rules(target: Path) -> None:
             if "Top-level dispatch mandate & task-scoped naming" not in content and "## Antigravity (AGY) notes" in content:
                 updated_notes = (
                     "## Antigravity (AGY) notes\n\n"
-                    "- **Top-level dispatch mandate & task-scoped naming:** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. You are FORBIDDEN from performing codebase exploration, writing `01-understanding.md` / `03-implementation-plan.md`, or modifying code. Your mandatory first action is to spawn the task-scoped Tech Lead via `hc run --bg --name lead-<task> --label task=<task> --label role=tech-lead tech-lead \"...\"` and actively supervise with `agentkit watch lead-<task>`.\n"
+                    "- **Top-level dispatch mandate & task-scoped naming:** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. You are FORBIDDEN from performing codebase exploration, writing `01-understanding.md` / `03-implementation-plan.md`, or modifying code. Your mandatory first action is to spawn the AI Agent Supervisor via `agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief \"...\"` (it spawns and supervises `lead-<alias>`; the PM never runs a blocking watch).\n"
                     "- **Absolute ban on Lead direct implementation:** When acting as Coordinator, Tech Lead, or running any multi-agent workflow (`design-driven-development`, `jira-work`), you are **STRICTLY FORBIDDEN** from editing, creating, or deleting codebase files directly. You are the Lead, NOT the developer. Every ticket MUST be dispatched to a Herdr worker terminal with task-scoped naming (`hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer \"...\"`, `rev-<task>-Txx` for reviewers, `qa-<task>-Txx` for QA). Direct code editing by the Lead is an immediate protocol violation. Zero cross-task interference: never touch terminals belonging to other tasks.\n"
                 )
                 pattern = re.compile(r"## Antigravity \(AGY\) notes\n\n- \*\*Top-level dispatch.*?(?=- \*\*Never call `invoke_subagent`|\Z)", re.DOTALL)
@@ -852,6 +854,84 @@ def bootstrap(target: Path, update: bool, skip: set[str], configure: bool = Fals
     print('  Agent chat :  /pm "<task>"\n')
 
 
+def cmd_supervise(argv: list[str]) -> int:
+    """`agentkit supervise`: spawn the AI Agent Supervisor terminal (sup-<alias>, role supervisor), and the Lead if --brief."""
+    from datetime import datetime
+    from rotate_worker import read_terminal, resume_brief
+    ap = argparse.ArgumentParser(prog="agentkit supervise", description="Spawn the AI Agent Supervisor for one task's Tech Lead.")
+    ap.add_argument("task")
+    ap.add_argument("--lead", required=True, help="Lead terminal name (e.g. lead-<alias>)")
+    ap.add_argument("--pm", required=True, help="terminal that receives NEEDS_USER lines")
+    ap.add_argument("--brief", default=None, help="Lead brief; without it the Lead is not spawned here: if it is not live, the supervisor cold-resumes it")
+    ap.add_argument("--target", default=".", help="repo root (default: current)")
+    ap.add_argument("--dry-run", action="store_true", help="print the planned hc run commands, spawn nothing")
+    a = ap.parse_args(argv)
+    target = Path(a.target).resolve()
+    sup_name = "sup-" + a.lead.removeprefix("lead-")
+    labels = ["--cwd", str(target), "--label", f"task={a.task}"]
+    if a.dry_run:
+        print(f'[dry-run] would run: hc run --bg --name {sup_name} --parent "$HC_TERMINAL_ID" {" ".join(labels)} --label role=supervisor supervisor <brief>')
+        if a.brief:
+            print(f"[dry-run] would run: hc run --bg --name {a.lead} --parent <sup address> {' '.join(labels)} --label role=tech-lead tech-lead <brief>")
+        return 0
+    info = read_terminal(sup_name)
+    if info is not None and info.get("state") == "live":
+        print(f"Error: terminal '{sup_name}' is already live.", file=sys.stderr)
+        return 1
+    sup_brief = (
+        f"You are the AI Supervisor for task {a.task} ({sup_name}). Your Tech Lead is {a.lead}. Your PM is {a.pm}. Target repo: {target}. "
+        f"Follow core/skills/ai-agent-supervisor/SKILL.md: actively supervise {a.lead}, route event messages "
+        f"(forward NEEDS_USER: to PM {a.pm}; on USER_STEERING: run agentkit persist-steering {a.task} --text ... --from {a.pm}, then relay it to {a.lead}), "
+        "run agentkit check-quality before approving ROTATE:, and execute intelligent rotation when safe. "
+        f"When PROGRESS.md says Status: COMPLETE and {a.lead} is idle: hc send {a.pm} \"COMPLETE: {a.task}\", log it, exit. "
+        "HARD-HALT: <reason> (failed rotation/failover/restart or corrupt plan): send it to the PM, log it, never retry, keep running. "
+    )
+    if not a.brief:  # with --brief the Lead is spawned right after this terminal; a cold-resume clause would race that spawn
+        sup_brief += (
+            f" On start, if {a.lead} is not live, spawn it with hc run --bg --name {a.lead} --parent <your address> --cwd {target} --label task={a.task} --label role=tech-lead tech-lead "
+            f"\"{resume_brief(a.task, sup_name)}\" and log RESTART {a.lead}."
+        )
+    parent = os.environ.get("HC_TERMINAL_ID")
+
+    def spawn(name: str, role: str, brief: str, parent_id: str | None) -> int:
+        cmd = ["hc", "run", "--bg", "--name", name, *(["--parent", parent_id] if parent_id else []), *labels,
+               "--label", f"role={role}", role, brief]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        except OSError as e:
+            print(f"Error: failed to execute hc: {e}", file=sys.stderr)
+            return 127
+        if res.returncode != 0:
+            print(f"Error: could not spawn {name}: {res.stderr.strip()}", file=sys.stderr)
+        return res.returncode
+
+    log = target / "docs" / "task-plans" / a.task / "supervisor.log"
+
+    def write_log(kind: str, text: str) -> None:
+        try:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "a") as f:
+                f.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} {kind} {text}\n")
+        except OSError as e:
+            print(f"supervisor.log unwritable ({e})", file=sys.stderr)
+
+    if (rc := spawn(sup_name, "supervisor", sup_brief, parent)) != 0:
+        return rc
+    write_log("SPAWNED", sup_name)
+    if a.brief:
+        lead_info = read_terminal(a.lead)
+        if lead_info is not None and lead_info.get("state") == "live":
+            write_log("ATTACHED", a.lead)
+        else:
+            sup_info = read_terminal(sup_name) or {}
+            if (rc := spawn(a.lead, "tech-lead", a.brief, sup_info.get("address") or sup_name)) != 0:
+                write_log("FAILED", a.lead)
+                return rc
+            write_log("SPAWNED", a.lead)
+    print(f"Spawned AI Supervisor {sup_name} (role: supervisor) for task {a.task}")
+    return 0
+
+
 def run_doctor():
     """Environment health check inspecting Herdr, audio, agent CLIs, and templates."""
     print("╔════════════════════════════════════════════════════════════════════╗")
@@ -947,8 +1027,14 @@ if __name__ == "__main__":
         res = subprocess.run([sys.executable, str(watch_script), *raw_args[1:]])
         sys.exit(res.returncode)
     if raw_args and raw_args[0] == "supervise":
-        supervise_script = KIT_ROOT / "scripts" / "supervise_task.py"
-        res = subprocess.run([sys.executable, str(supervise_script), *raw_args[1:]])
+        sys.exit(cmd_supervise(raw_args[1:]))
+    if raw_args and raw_args[0] == "check-quality":
+        check_quality_script = KIT_ROOT / "scripts" / "check_quality.py"
+        res = subprocess.run([sys.executable, str(check_quality_script), *raw_args[1:]])
+        sys.exit(res.returncode)
+    if raw_args and raw_args[0] == "persist-steering":
+        persist_steering_script = KIT_ROOT / "scripts" / "persist_steering.py"
+        res = subprocess.run([sys.executable, str(persist_steering_script), *raw_args[1:]])
         sys.exit(res.returncode)
     if raw_args and raw_args[0] in ("voice", "voice-prompt"):
         voice_script = KIT_ROOT / "scripts" / "voice_prompt.py"

@@ -123,17 +123,16 @@ Once the User confirms ("go", "yes", "proceed", "looks good"):
 ### 1. Execution Routing
 - **Engineering / Multi-Agent Work:** Follow `design-driven-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
   - PM **never writes code directly**.
-  - Start the **task supervisor**, which spawns and manages the Technical Lead (`<alias>` is the short task slug that keeps names within 32 characters):
+  - Start the **AI Agent Supervisor** (`sup-<alias>`, role `supervisor`), which spawns and manages the Technical Lead (`<alias>` is the short task slug that keeps names within 32 characters):
     ```bash
-    hc run --bg --name sup-<alias> --label task=<task> --label role=supervisor --cwd <repo> agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "<lead brief>"
+    agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "<lead brief>"
     ```
-  - Never run `agentkit watch`, `hc wait` or any loop in the PM session. Answer "what's happening?" at once from `docs/task-plans/<task>/PROGRESS.md`, `tail docs/task-plans/<task>/supervisor.log` and `hc get lead-<alias>`. The supervisor sends the PM only `NEEDS_USER` and `HARD-HALT` lines (and one COMPLETE line on exit).
+  - Never run `agentkit watch`, `hc wait` or any loop in the PM session. Answer "what's happening?" at once from `docs/task-plans/<task>/PROGRESS.md`, `tail docs/task-plans/<task>/supervisor.log` and `hc get lead-<alias>`. The supervisor sends the PM only `NEEDS_USER` and `HARD-HALT` lines (and one COMPLETE line on exit), plus ACKs and milestone notices.
   - **Mid-flight steering:**
-    1. Append the user's late input or answer to `docs/task-plans/<task>/clarifications.md` as one dated line.
-    2. Then run `hc send lead-<alias> "USER_STEERING: <summary>"`.
+    1. Run `hc send sup-<alias> "USER_STEERING: <summary>"`. Send to the supervisor only, never to the Lead and never write `clarifications.md` yourself.
+    2. The supervisor persists it (`agentkit persist-steering`), acknowledges with `ACK S-n`, and relays it to the Lead, so a message that lands during a rotation is not lost.
     3. The same channel carries the Go and answers to `NEEDS_USER`.
-    4. The disk write comes first, so a message that lands during a rotation is not lost.
-  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree. Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then start the supervisor again without `--brief`. After it exits, do the Cleanup in `design-driven-development` Step 6 (final sweep + Worktree Removal).
+  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree (the Lead is its child and ends too). Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then rerun `agentkit supervise` without `--brief`; the new supervisor cold-resumes the Lead from `PROGRESS.md`. After it exits, do the Cleanup in `design-driven-development` Step 6 (final sweep + Worktree Removal).
 - **Pre-Code / Analysis Skills** (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`): Run directly, produce artifacts, and report.
 - **Small Single-Agent Work** (`incremental-implementation`, `sync-branch`, `status-update`): Needs no Tech Lead; execute directly after approval.
 

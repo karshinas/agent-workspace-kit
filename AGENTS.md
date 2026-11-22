@@ -21,7 +21,7 @@ Read by every engine: **Claude Code**, **Google Antigravity (AGY)** and **OpenAI
 | Base branch (PRs target it, features branch from it) | `master` |
 | Package manager | `python3` / `pip3` |
 | Repos / apps (paths from the workspace root) | `./` |
-| Check commands (must pass before any commit) | `python3 scripts/test_bootstrap.py && python3 scripts/test_map_workspace.py && python3 scripts/test_skill_refs.py && python3 -m unittest scripts/test_autofill.py scripts/test_hud.py scripts/test_install.py` |
+| Check commands (must pass before any commit) | `python3 scripts/test_bootstrap.py && python3 scripts/test_map_workspace.py && python3 scripts/test_skill_refs.py && python3 -m unittest scripts/test_autofill.py scripts/test_hud.py scripts/test_install.py scripts/test_supervisor_agent.py` |
 | Design reference (Figma file, prototype URL or `designs/` folder) | none |
 | Local URLs + test login (for QA / Playwright) | none |
 | Migration folders | none |
@@ -47,7 +47,7 @@ Before starting any task, match it against [`docs/SKILL_INVENTORY.md`](docs/SKIL
 
 When `hc` is on `PATH`, follow the `herdr-protocol` skill. The rules that never bend:
 
-> **Mandatory top-level dispatch gate (PM session never executes):** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the task supervisor `sup-<alias>` (`agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "..."`), which spawns and manages `lead-<alias>`. The PM never runs a blocking watch.
+> **Mandatory top-level dispatch gate (PM session never executes):** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the AI Agent Supervisor `sup-<alias>` (an AI CLI agent terminal, role `supervisor`) (`agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "..."`), which spawns and manages `lead-<alias>`. The PM never runs a blocking watch.
 > **Task-scoped terminal naming & zero cross-task interference:** Name every worker `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `dev-<task>-T01`, `rev-<task>-T01`, `qa-<task>-T01`, `interview-<task>`) with `--label task=<task>`. Sessions and agents are STRICTLY FORBIDDEN from reading, sending input to, modifying, or killing terminals belonging to another task.
 > **Working Tree Isolation (`.worktrees/`):** When concurrent tasks run, provision an isolated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`) and set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.
 > **Targeted Staging (Never blanket `git add .`):** Never run blanket `git add .`, `git add -A`, or `git commit -a`. Only stage the specific files within the ticket's scope (`git add <file1> <file2>`).
