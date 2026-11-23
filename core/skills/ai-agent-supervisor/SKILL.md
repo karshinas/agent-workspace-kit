@@ -62,12 +62,13 @@ When a human user provides feedback, steering, or priority changes during execut
   2. Do not write those files by hand.
   3. Send immediate receipt acknowledgment back to PM:
      ```bash
-     hc send <pm> "sup-<task>: ACK S-n: <summary>"
+     hc send <pm> "sup-<alias>: ACK S-n: <summary>"
      ```
-  4. Relay directive immediately to the active Lead:
+  4. Relay directive immediately to the active Lead, only if `hc get <lead> --json` shows the Lead live AND `labels.task == <task>` (an unreadable or unknown result counts as not valid: do not forward, send `hc send <pm> "NEEDS_USER: steering S-n not delivered: Lead <lead> not live or wrong task"`):
      ```bash
-     hc send <lead> "USER_STEERING: <instruction>"
+     hc send <lead> "USER_STEERING [S-n]: <instruction>"
      ```
+  5. Start the 120 s only once `hc get <lead> --json` shows `status.state` idle or done; while the Lead is working (a blocking call such as `agentkit watch`, up to 900 s) keep waiting. Then wait 120 s for `ACK S-n` from the Lead. No ACK: forward the same line once more. Still none after another 120 s: `hc send <pm> "NEEDS_USER: steering S-n not acknowledged by <lead>"`.
 
 ### Inbound Lead Messages (Escalations, Milestones & Gates)
 

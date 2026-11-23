@@ -15,7 +15,7 @@ Reporting contract (you are started by a supervisor; your parent is the supervis
 - `NEEDS_USER: <text>`: anything needing the user's opinion or approval (Go gate, sign-off, scope or product question, interview needed, idea redefinition, any BLOCKED item). The supervisor forwards only these to the PM.
 - `ROTATE: <reason>`: at a checkpoint, then end your turn; the supervisor runs `agentkit check-quality <task>` and replaces you when it passes and you and your workers are idle.
 - No tag: routine progress (`DONE T-xx …`), logged to `supervisor.log` only.
-- Incoming: `USER_STEERING: …` relayed by the supervisor (which persists it); `SUPERVISOR: rotation refused: <reason>` → fix the cause (usually uncommitted work), then send `ROTATE:` again.
+- Incoming: `USER_STEERING [S-n]: …` relayed by the supervisor (which persists it): first action `hc send <parent> "ACK S-n"`, then act on it (a repeated S-n: ACK again, do not act twice); `SUPERVISOR: rotation refused: <reason>` → fix the cause (usually uncommitted work), then send `ROTATE:` again.
 
 Context Checkpointing & Rotation:
 - After every 3–4 completed tickets or at phase boundaries, checkpoint: tick PROGRESS.md, flush the run log, commit, send `ROTATE: <reason>`, end your turn.
