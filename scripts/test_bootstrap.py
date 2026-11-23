@@ -927,4 +927,92 @@ with tempfile.TemporaryDirectory() as qtmp:
     help_ps = subprocess.run([sys.executable, str(BOOTSTRAP), "persist-steering", "--help"], capture_output=True, text=True)
     assert help_ps.returncode == 0 and "Persist human / PM steering" in help_ps.stdout
 
+# T-06: agentkit sidecars with a stateful fake `hc` (rm drops the row from ls.json unless rm_fails exists)
+with tempfile.TemporaryDirectory() as _sc_tmp:
+    tmp = Path(_sc_tmp)
+    sc_hc = tmp / "schc"
+    sc_hc.mkdir()
+    (sc_hc / "hc").write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "d = os.environ['FAKE_HC_DIR']\n"
+        "open(d + '/log', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "c = sys.argv[1]\n"
+        "if c == 'ls':\n"
+        "    if os.path.exists(d + '/ls_fails'): sys.exit(1)\n"
+        "    want = dict(a.split('=', 1) for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == '--label')\n"
+        "    rows = [{k: v for k, v in t.items() if k != '_labels'} for t in json.load(open(d + '/ls.json'))['terminals']\n"
+        "            if all(t.get('_labels', {}).get(k) == v for k, v in want.items())]\n"
+        "    sys.stdout.write(json.dumps({'terminals': rows}))\n"
+        "elif c == 'rm' and not os.path.exists(d + '/rm_fails'):\n"
+        "    j = json.load(open(d + '/ls.json')); j['terminals'] = [t for t in j['terminals'] if t['name'] != sys.argv[2]]\n"
+        "    json.dump(j, open(d + '/ls.json', 'w'))\n"
+        "elif c == 'kill': sys.exit(3)\n"
+    )
+    (sc_hc / "hc").chmod(0o755)
+    SIDECARS = Path(__file__).resolve().parent / "teardown_sidecars.py"
+    sc_repo = tmp / "screpo"
+
+
+    def sidecars(terms, files=(), fail=None, task="tk"):
+        """Run teardown_sidecars.py; return (rc, stdout, hc log rows)."""
+        shutil.rmtree(sc_repo, ignore_errors=True)
+        state = tmp / "scstate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        for rel, text in files:
+            f = sc_repo / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        sc_repo.mkdir(exist_ok=True)
+        (state / "ls.json").write_text(json.dumps({"terminals": terms}))
+        if fail:
+            (state / fail).write_text("")
+        env = {**os.environ, "PATH": f"{sc_hc}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state), "HOME": str(tmp / "schome")}
+        r = subprocess.run([sys.executable, str(SIDECARS), task, "--target", str(sc_repo)], env=env, capture_output=True, text=True)
+        log = state / "log"
+        return r.returncode, r.stdout, [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+
+
+    def term(name, role, state="live", status="idle", task="tk"):
+        return {"name": name, "state": state, "status": status, "_labels": {"task": task, "role": role}}
+
+
+    ba_files = [("docs/task-plans/tk/requirements.md", "r"), ("docs/task-plans/tk/handoff-ba-tk.md", "h")]
+    arch_files = [("docs/task-plans/tk/architecture.md", "a"), ("docs/adrs/0001-x.md", "# X\n\nStatus: Proposed\n")]
+    muts = lambda log: [r for r in log if r[0] in ("kill", "rm")]
+    # (a) idle ba + artifacts -> killed + removed, PASS
+    rc, out, log = sidecars([term("ba-tk", "ba")], ba_files)
+    assert rc == 0 and "ba-tk: removed" in out and out.rstrip().endswith("PASS") and muts(log) == [["kill", "ba-tk"], ["rm", "ba-tk"]], (rc, out, log)
+    # (b) finished architect + architecture.md + Proposed ADR -> removed (not live: no kill), PASS
+    rc, out, log = sidecars([term("architect-tk", "architect", state="exited", status="done")], arch_files)
+    assert rc == 0 and "architect-tk: removed" in out and muts(log) == [["rm", "architect-tk"]], (rc, out, log)
+    # (c) working sidecar kept (verdict PASS is wrong here: it is verified and still listed -> FAIL)
+    rc, out, log = sidecars([term("ba-tk", "ba", status="working")], ba_files)
+    assert "ba-tk: kept: working" in out and not muts(log) and rc == 1, (rc, out, log)
+    # (d) artifact missing / empty -> kept with path, not listed as a failure
+    rc, out, log = sidecars([term("ba-tk", "ba")], [("docs/task-plans/tk/requirements.md", "r")])
+    assert "kept: artifact missing docs/task-plans/tk/handoff-ba-tk.md" in out and not muts(log) and rc == 0, (rc, out, log)
+    rc, out, log = sidecars([term("architect-tk", "architect")], [("docs/task-plans/tk/architecture.md", "a"), ("docs/adrs/0001-x.md", "Status: Accepted\n")])
+    assert "kept: artifact missing docs/adrs/ or docs/decisions/" in out and not muts(log), (rc, out, log)
+    rc, out, log = sidecars([term("ba-tk", "ba")], [("docs/task-plans/tk/requirements.md", ""), ("docs/task-plans/tk/handoff-ba-tk.md", "h")])
+    assert "kept: artifact missing docs/task-plans/tk/requirements.md" in out and not muts(log), (rc, out, log)
+    # (e) other task's ba, (f) same-task non-sidecar roles: untouched
+    rc, out, log = sidecars([term("ba-other", "ba", task="other"), term("lead-tk", "tech-lead"), term("dev-tk", "developer"),
+                             term("interview-tk", "interviewer"), term("sup-tk", "supervisor")], ba_files + arch_files)
+    assert rc == 0 and out.strip() == "PASS" and not muts(log), (rc, out, log)
+    # same-label-shape row of another task is not selected by the filter; only this task's ba goes
+    rc, out, log = sidecars([term("ba-tk", "ba"), term("ba-other", "ba", task="other")], ba_files)
+    assert rc == 0 and out.count("removed") == 1 and ["rm", "ba-other"] not in log and ["rm", "ba-tk"] in log, (rc, out, log)
+    assert all("task=tk" in r and "--all" in r for r in log if r[0] == "ls"), log
+    # (g) hc ls fails -> exit 2, no kill/rm
+    rc, out, log = sidecars([term("ba-tk", "ba")], ba_files, fail="ls_fails")
+    assert rc == 2 and not muts(log), (rc, out, log)
+    # (h) rm fails and terminal still listed -> FAIL exit 1
+    rc, out, log = sidecars([term("ba-tk", "ba")], ba_files, fail="rm_fails")
+    assert rc == 1 and "FAIL" in out and "ba-tk" in out, (rc, out, log)
+    # (i) no sidecars -> PASS
+    rc, out, log = sidecars([], [])
+    assert rc == 0 and out.strip() == "PASS" and not muts(log), (rc, out, log)
+
 print("bootstrap self-check: OK")

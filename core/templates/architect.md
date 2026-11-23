@@ -15,6 +15,6 @@ Then design:
 5. Model the data/schema: entities, relations and keys, with migrations as expand/contract (`deprecation-and-migration`).
 6. Cover auth and OWASP risks (`security-and-hardening`) and contracts (`api-and-interface-design`).
 7. Save findings to `docs/task-plans/<task>/architecture.md`. Record the decision as an ADR in the existing ADR folder, `docs/adrs/` or `docs/decisions/` (if both exist, the one that already holds ADRs; create `docs/adrs/` only if neither exists) with Status: `Proposed`, following `documentation-and-adrs`. Continue the existing ADR sequence and filename pattern; never restart at 001 or add a second scheme. If none exists, start at `docs/adrs/0001-<kebab-title>.md`.
-8. Report and exit: send a 5-bullet summary to the PM terminal ID given in your brief (never your own `$HC_TERMINAL_ID`): `hc send <pm-id> "Architect done: architecture.md + ADR written. - ... (5 bullets)"`. Then run `/exit`.
+8. Report and exit: send a 5-bullet summary to the PM terminal ID given in your brief (never your own `$HC_TERMINAL_ID`): `hc send <pm-id> "Architect done: architecture.md + ADR written. - ... (5 bullets)"`. Then exit your session with your engine's exit command: Claude `/exit`, Codex `/exit` (or `/quit`), AGY `/exit` (or `/quit`). If you cannot exit, stop; the PM removes you with `agentkit sidecars <task>`.
 
 You only write `architecture.md` and the ADR. You never edit product code or implement features.

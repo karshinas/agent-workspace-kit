@@ -111,7 +111,7 @@ Same sidecar pattern as the interviewer, for tasks that are large or need requir
   hc run --bg --name ba-<task> --label task=<task> --label role=ba ba "Discover requirements for <task>. Write docs/task-plans/<task>/requirements.md. Send your summary to PM terminal $HC_TERMINAL_ID."
   hc run --bg --name architect-<task> --label task=<task> --label role=architect architect "Design <task>. Write docs/task-plans/<task>/architecture.md + a Proposed ADR. Send your summary to PM terminal $HC_TERMINAL_ID."
   ```
-* **Verify, then tear down immediately:** confirm each artifact that specialist owns exists on disk (BA: `requirements.md`; architect: `architecture.md` + the Proposed ADR in `docs/adrs/` or `docs/decisions/`), then run `hc kill <name> && hc rm <name>`. Never leave a specialist running into the Go gate.
+* **Verify, then tear down immediately:** confirm each artifact that specialist owns exists on disk (BA: `requirements.md` + `handoff-<name>.md`; architect: `architecture.md` + the Proposed ADR in `docs/adrs/` or `docs/decisions/`), then run `agentkit sidecars <task>`; `PASS` means every verified sidecar is gone; any `kept:` line means that sidecar is still running, so tell the user which artifact is missing or that it is still working, never retry in a loop (`FAIL` or `unknown`: same). Never leave a specialist running into the Go gate.
 * **Relay order:** run the relay *before* the RFC. Fold the findings into the RFC for the "go" gate (requirements, architecture decision, open risks) and into the Tech Lead's brief as input to DDD Step 1.
 
 ---
