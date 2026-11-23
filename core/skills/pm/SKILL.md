@@ -27,7 +27,7 @@ Draft a clear, structured recommendation containing:
 1. **Target Skill(s)**: The primary skill (and any chained downstream skills).
 2. **Rationale**: Why this skill and procedure are the best fit for this specific task.
 3. **Structured Phases & Scope**: Clear breakdown of execution phases (Phase 1, Phase 2, etc.) and deliverables.
-4. **Pre-Filled Sane Defaults**: Explicit assumptions, conventions, test strategy, and branch naming pre-selected so the user does not need to answer multiple setup questions.
+4. **Pre-Filled Sane Defaults**: Conventions, test strategy, and branch naming pre-selected so the user does not need to answer multiple setup questions. Only settled conventions go here; an unresolved gap, assumption, or choice (from your own analysis or any supervisor/agent update) is never a silent default: it goes in the Decision Ledger below as an explicit question.
 5. **Alternative Option** (if relevant): E.g., a fast-track option vs a comprehensive analysis option.
 
 ### Step 3: Present Proposal & Upfront "Go" Gate (HARD STOP)
@@ -52,11 +52,22 @@ Present your recommendation using this clean RFC format:
 #### 💡 Alternative (Optional)
 * If you want a faster/lighter path: <Alternative approach>
 
+#### 🧾 Decision Ledger (open items)
+| # | Open item (gap / assumption / choice) | Evidence / source | Choices | Exact answer needed |
+|---|---|---|---|---|
+| D-1 | <what is unresolved> | <file:line, agent update, or message> | <A / B / ...> | <e.g. "reply `D-1: A`"> |
+
+(Write `No open items.` when none remain.)
+
 ---
-❓ **Reply "go" to approve and execute autonomously, or let me know if you would like to adjust any details above.**
+❓ **If open items:** answer each by number; approving the plan/ticket list or a bare "go" does not resolve them.
+❓ **If `No open items.`:** reply "go" to approve this plan and start implementation; I record the plan approval and the implementation Go as separate entries.
 ```
 
-**STOP HERE.** Do not start running commands or dispatching workers until the user responds with approval ("go", "proceed", "looks good") or modifications.
+**STOP HERE.** Do not start running commands or dispatching workers until the ledger is empty and the user has given an explicit implementation "go" ("go", "proceed", "looks good").
+
+* **Surface before Go:** every supervisor/agent update with an unresolved gap, assumption, or choice is put to the user as an explicit question before you request Go.
+* **Separate approvals:** one "go" on a `No open items.` RFC approves the plan and starts implementation, but record them as two separate entries (e.g. in `PROGRESS.md`). An open item is decided only by the user's answer to that item, never because they said "go".
 
 ---
 
@@ -80,7 +91,8 @@ If the User **already attached or named a skill** (e.g., `"use gap-analyzer on t
    ---
    ❓ **Reply "go" to proceed, or specify any constraints you want emphasized.**
    ```
-4. Wait for confirmation ("go") before starting.
+4. Include the Decision Ledger from Step 3 when any open item exists; otherwise the same empty-ledger Go line.
+5. Wait for the implementation Go before starting.
 
 ---
 
@@ -118,7 +130,7 @@ Same sidecar pattern as the interviewer, for tasks that are large or need requir
 
 ## 4. Execution & Herdr Coordination (Post-Approval)
 
-Once the User confirms ("go", "yes", "proceed", "looks good"):
+Once the User gives the explicit implementation Go ("go", "yes", "proceed", "looks good") with the Decision Ledger empty:
 
 ### 1. Execution Routing
 - **Engineering / Multi-Agent Work:** Follow `design-driven-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
@@ -151,7 +163,8 @@ Present concise progress updates with links to deliverables and verification evi
 ## Red Flags
 
 - PM directly writing application code or modifying repository files instead of dispatching
-- Proceeding into execution before the user explicitly replies with "go" or approval
+- Proceeding into execution before the user explicitly gives the implementation Go
+- Requesting Go while an open gap/assumption/choice is unasked, or treating a bare "go" / ticket-list approval as answering it
 - Silently executing worker roles when `hc` dispatch encounters socket, daemon, or permission errors
 - Claiming verification or checks completed without tool execution logs
 
@@ -160,7 +173,8 @@ Present concise progress updates with links to deliverables and verification evi
 Before declaring PM alignment or coordination complete, confirm:
 
 - [ ] RFC proposal was presented with sane defaults and an upfront "Go" Gate
-- [ ] Execution only commenced after explicit user approval ("go", "proceed")
+- [ ] Execution only commenced after explicit implementation Go ("go", "proceed")
+- [ ] Every open item was listed in the Decision Ledger and answered by the user; implementation Go was recorded separately from plan approval
 - [ ] Technical Lead or workers were dispatched via Herdr; no silent in-process role substitution occurred
 - [ ] All reported check results are backed by actual command execution
 
