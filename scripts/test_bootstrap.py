@@ -349,8 +349,19 @@ with tempfile.TemporaryDirectory() as tmp:
         "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(1)\n"
     )
     (fake / "hc").chmod(0o755)
+    fake_git = tmp / "fakegit"
+    fake_git.mkdir()
+    real_git = shutil.which("git")
+    (fake_git / "git").write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        f"REAL_GIT = {real_git!r}\n"
+        "if os.environ.get('FAIL_GIT_STATUS') and sys.argv[-2:] == ['status', '--porcelain']: sys.exit(42)\n"
+        "os.execv(REAL_GIT, [REAL_GIT, *sys.argv[1:]])\n"
+    )
+    (fake_git / "git").chmod(0o755)
 
-    def rotate(repo: Path, *args: str, old=None, run_fails=False, hc_id=None):
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, git_status_fails=False, hc_id=None):
         """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
@@ -359,7 +370,9 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_fails:
             (state / "run_fails").write_text("")
-        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
+        env = {**os.environ, "PATH": f"{fake_git}{os.pathsep}{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
+        if git_status_fails:
+            env["FAIL_GIT_STATUS"] = "1"
         env.pop("HC_TERMINAL_ID", None)
         if hc_id:
             env["HC_TERMINAL_ID"] = hc_id
@@ -418,6 +431,82 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 1 and not any(l[0] == "kill" for l in log), "dirty worktree blocks rotation"
     code, _, _, _ = rotate(rrepo, "--force", old=canned)
     assert code == 0, "--force bypasses the check"
+    (rrepo / ".worktrees" / "tk" / "dirty.txt").unlink()
+
+    # T-01: rotation resolves the authoritative target AGENTS.md repos/apps boundary.
+    def commit(repo: Path, message: str = "init"):
+        git(repo, "-c", "user.name=t", "-c", "user.email=t", "add", ".")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t", "commit", "-qm", message)
+
+    def listed_repos(*paths: str):
+        (rrepo / "AGENTS.md").write_text(
+            "| Fact | Value |\n|---|---|\n| Repos / apps | " + " ".join(f"`{p}`" for p in paths) + " |\n"
+        )
+
+    repo_a, repo_b = rrepo / "repo-a", rrepo / "repo-b"
+    for repo in (repo_a, repo_b):
+        repo.mkdir()
+        git(repo, "init", "-q")
+        (repo / "tracked.txt").write_text("clean\n")
+        commit(repo)
+
+    # (a) only listed repos are checked: dirty enclosing root is irrelevant.
+    listed_repos("repo-a")
+    (rrepo / "root-dirty.txt").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+
+    # (b) a task worktree is preferred and reported with its dirty-file count.
+    git(repo_a, "worktree", "add", "-q", str(repo_a / ".worktrees" / "tk"), "-b", "feature/tk")
+    (repo_a / ".worktrees" / "tk" / "dirty.txt").write_text("x")
+    code, log, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and not any(row[0] == "kill" for row in log), (out, log)
+    assert "repo-a/.worktrees/tk: 1 uncommitted (dirty.txt)" in out, out
+    (repo_a / ".worktrees" / "tk" / "dirty.txt").unlink()
+
+    # (c) only a dirty listed repo appears in the refusal.
+    listed_repos("repo-a", "repo-b")
+    (repo_b / "dirty.txt").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "repo-b: 1 uncommitted (dirty.txt)" in out and "repo-a:" not in out, out
+    (repo_b / "dirty.txt").unlink()
+
+    # (d-f) bad listed paths and malformed metadata fail closed, never clean.
+    listed_repos("missing")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "boundary unknown: missing (path missing)" in out and "CLEAN" not in out, out
+    (rrepo / "plain").mkdir()
+    listed_repos("plain")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "boundary unknown: plain (not a git work tree)" in out and "CLEAN" not in out, out
+    listed_repos("repo-a")
+    code, _, out, _ = rotate(rrepo, old=canned, git_status_fails=True)
+    assert code == 1 and "boundary unknown: repo-a/.worktrees/tk (git status failed)" in out and "CLEAN" not in out, out
+    (rrepo / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Repos / apps | repo-a |\n")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "boundary unknown: AGENTS.md (malformed Repos / apps row)" in out and "CLEAN" not in out, out
+
+    # (g) no row preserves the original target-only fallback.
+    (rrepo / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Package manager | `python3` |\n")
+    commit(rrepo, "add agents")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+
+    # (h) the fallback boundary is the task worktree; task-plan dirt is exempt (D-4), other paths are not.
+    wt = rrepo / ".worktrees" / "tk"
+    progress = wt / "docs" / "task-plans" / "tk" / "PROGRESS.md"
+    progress.write_text("dirty\n")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+    (progress.parent / "handoff-x.md").write_text("new\n")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+    (wt / "docs" / "other.md").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and ".worktrees/tk: 1 uncommitted (docs/other.md)" in out, out
+    (wt / "docs" / "other.md").unlink()
+    (progress.parent / "handoff-x.md").unlink()
+    git(wt, "checkout", "--", "docs/task-plans/tk/PROGRESS.md")
 
     # 4. Hard-Halt: failed spawn alerts --alert-to, else the old parent, else stderr only; never literal 'pm'
     code, log, _, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_fails=True)

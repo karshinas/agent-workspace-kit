@@ -87,19 +87,75 @@ def read_terminal(worker_name: str) -> dict | None:
         return None
 
 
-def clean_boundary(target: Path, task: str | None) -> tuple[bool, str]:
-    """(ok, reason): no uncommitted changes (PROGRESS.md aside) in the task's worktree, else in `target`. Unreadable git counts as ok."""
-    wt = target / ".worktrees" / task if task else None
+def resolve_task_boundary(target: Path, task: str | None) -> tuple[list[tuple[Path, str]] | None, str]:
+    """Return checked git roots from target AGENTS.md, or a fail-closed reason."""
+    def fallback() -> tuple[list[tuple[Path, str]], str]:
+        checked = target / ".worktrees" / task if task and (target / ".worktrees" / task).is_dir() else target
+        return [(checked, checked.relative_to(target).as_posix() or ".")], ""
+
+    agents = target / "AGENTS.md"
+    if not agents.is_file():
+        return fallback()
     try:
-        out = subprocess.check_output(
-            ["git", "-C", str(wt if wt and wt.is_dir() else target), "status", "--porcelain"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-    except Exception:
-        return True, ""
-    files = [line for line in out.splitlines() if not line.endswith("PROGRESS.md")]
-    return (False, f"Uncommitted changes detected in working tree ({len(files)} files).") if files else (True, "")
+        lines = agents.read_text(errors="replace").splitlines()
+        row = next(
+            line for line in lines
+            if line.startswith("|") and len(cells := [c.strip() for c in line.split("|")[1:-1]]) >= 2
+            and cells[0].startswith("Repos / apps")
+        )
+    except StopIteration:
+        return fallback()
+    except OSError as e:
+        return None, f"boundary unknown: AGENTS.md (unreadable: {e})"
+    cells = [cell.strip() for cell in row.split("|")[1:-1]]
+    paths = re.findall(r"`([^`]+)`", cells[1])
+    if not paths:
+        return None, "boundary unknown: AGENTS.md (malformed Repos / apps row)"
+
+    roots: list[tuple[Path, str]] = []
+    for raw in paths:
+        candidate = Path(raw)
+        if candidate.is_absolute() or not raw.strip():
+            return None, f"boundary unknown: {raw or 'AGENTS.md'} (path must be relative)"
+        path = (target / candidate).resolve()
+        try:
+            path.relative_to(target)
+        except ValueError:
+            return None, f"boundary unknown: {raw} (path must be relative)"
+        checked = path / ".worktrees" / task if task and (path / ".worktrees" / task).is_dir() else path
+        label = checked.relative_to(target).as_posix() or "."
+        if not checked.is_dir():
+            return None, f"boundary unknown: {label} (path missing)"
+        roots.append((checked, label))
+    return roots, ""
+
+
+def clean_boundary(target: Path, task: str | None) -> tuple[bool, str]:
+    """Return whether every resolved task boundary is clean; docs/task-plans/<task>/ (PROGRESS.md without a task) is exempt."""
+    roots, reason = resolve_task_boundary(target, task)
+    if roots is None:
+        return False, reason
+    dirty = []
+    for path, label in roots:
+        try:
+            top = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                                 check=False, timeout=15)
+            if top.returncode or Path(top.stdout.strip()).resolve() != path.resolve():
+                return False, f"boundary unknown: {label} (not a git work tree)"
+            result = subprocess.run(["git", "-C", str(path), "status", "--porcelain"], capture_output=True, text=True,
+                                    check=False, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return False, f"boundary unknown: {label} (git status failed: {e})"
+        if result.returncode:
+            why = "not a git work tree" if "not a git repository" in result.stderr.lower() else "git status failed"
+            return False, f"boundary unknown: {label} ({why})"
+        plan = f"docs/task-plans/{task}/" if task else None
+        files = [line[3:] for line in result.stdout.splitlines()
+                 if not (line[3:].startswith(plan) if plan else line.endswith("PROGRESS.md"))]
+        if files:
+            names = ", ".join(files[:5]) + ("…" if len(files) > 5 else "")
+            dirty.append(f"{label}: {len(files)} uncommitted ({names})")
+    return (False, "; ".join(dirty)) if dirty else (True, "")
 
 
 def resume_brief(task: str, parent: str | None) -> str:
