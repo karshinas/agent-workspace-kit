@@ -99,8 +99,8 @@ def resolve_task_boundary(target: Path, task: str | None) -> tuple[list[tuple[Pa
     try:
         lines = agents.read_text(errors="replace").splitlines()
         row = next(
-            line for line in lines
-            if line.startswith("|") and len(cells := [c.strip() for c in line.split("|")[1:-1]]) >= 2
+            s for line in lines
+            if (s := line.strip()).startswith("|") and len(cells := [c.strip() for c in s.split("|")[1:-1]]) >= 2
             and cells[0].startswith("Repos / apps")
         )
     except StopIteration:
@@ -130,6 +130,14 @@ def resolve_task_boundary(target: Path, task: str | None) -> tuple[list[tuple[Pa
     return roots, ""
 
 
+def task_exempt(line: str, task: str | None) -> bool:
+    """True when a `git status --porcelain` line is only a task artifact (docs/task-plans/<task>/, or PROGRESS.md without a task)."""
+    paths = line[3:].split(" -> ")  # rename `R  old -> new`: both sides must qualify
+    if task:
+        return all(p.startswith(f"docs/task-plans/{task}/") for p in paths)
+    return all(p == "PROGRESS.md" or p.endswith("/PROGRESS.md") for p in paths)
+
+
 def clean_boundary(target: Path, task: str | None) -> tuple[bool, str]:
     """Return whether every resolved task boundary is clean; docs/task-plans/<task>/ (PROGRESS.md without a task) is exempt."""
     roots, reason = resolve_task_boundary(target, task)
@@ -142,16 +150,14 @@ def clean_boundary(target: Path, task: str | None) -> tuple[bool, str]:
                                  check=False, timeout=15)
             if top.returncode or Path(top.stdout.strip()).resolve() != path.resolve():
                 return False, f"boundary unknown: {label} (not a git work tree)"
-            result = subprocess.run(["git", "-C", str(path), "status", "--porcelain"], capture_output=True, text=True,
+            result = subprocess.run(["git", "-C", str(path), "status", "--porcelain", "-uall"], capture_output=True, text=True,
                                     check=False, timeout=15)
         except (OSError, subprocess.TimeoutExpired) as e:
             return False, f"boundary unknown: {label} (git status failed: {e})"
         if result.returncode:
             why = "not a git work tree" if "not a git repository" in result.stderr.lower() else "git status failed"
             return False, f"boundary unknown: {label} ({why})"
-        plan = f"docs/task-plans/{task}/" if task else None
-        files = [line[3:] for line in result.stdout.splitlines()
-                 if not (line[3:].startswith(plan) if plan else line.endswith("PROGRESS.md"))]
+        files = [line[3:] for line in result.stdout.splitlines() if not task_exempt(line, task)]
         if files:
             names = ", ".join(files[:5]) + ("…" if len(files) > 5 else "")
             dirty.append(f"{label}: {len(files)} uncommitted ({names})")

@@ -356,7 +356,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "#!/usr/bin/env python3\n"
         "import os, sys\n"
         f"REAL_GIT = {real_git!r}\n"
-        "if os.environ.get('FAIL_GIT_STATUS') and sys.argv[-2:] == ['status', '--porcelain']: sys.exit(42)\n"
+        "if os.environ.get('FAIL_GIT_STATUS') and 'status' in sys.argv: sys.exit(42)\n"
         "os.execv(REAL_GIT, [REAL_GIT, *sys.argv[1:]])\n"
     )
     (fake_git / "git").chmod(0o755)
