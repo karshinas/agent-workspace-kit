@@ -9,6 +9,7 @@ Usage: agentkit [target=.] [--update] [--configure] [--preset PRESET] [--install
        agentkit supervise <task> --lead <name> --pm <terminal> [--brief "<lead brief>"] [--target .] [--dry-run]
        agentkit check-quality <task> [--target .] [--json]
        agentkit persist-steering <task> --text "<message>" [--from <sender>] [--target .]
+       agentkit sidecars <task> [--target .]
        agentkit doctor
        (one-time: ln -s "$PWD/scripts/bootstrap.py" ~/.local/bin/agentkit)
 
@@ -1059,6 +1060,10 @@ if __name__ == "__main__":
     if raw_args and raw_args[0] == "persist-steering":
         persist_steering_script = KIT_ROOT / "scripts" / "persist_steering.py"
         res = subprocess.run([sys.executable, str(persist_steering_script), *raw_args[1:]])
+        sys.exit(res.returncode)
+    if raw_args and raw_args[0] == "sidecars":
+        sidecars_script = KIT_ROOT / "scripts" / "teardown_sidecars.py"
+        res = subprocess.run([sys.executable, str(sidecars_script), *raw_args[1:]])
         sys.exit(res.returncode)
     if raw_args and raw_args[0] in ("voice", "voice-prompt"):
         voice_script = KIT_ROOT / "scripts" / "voice_prompt.py"

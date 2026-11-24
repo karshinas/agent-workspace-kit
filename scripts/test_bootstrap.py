@@ -358,8 +358,19 @@ with tempfile.TemporaryDirectory() as tmp:
         "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(1)\n"
     )
     (fake / "hc").chmod(0o755)
+    fake_git = tmp / "fakegit"
+    fake_git.mkdir()
+    real_git = shutil.which("git")
+    (fake_git / "git").write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, sys\n"
+        f"REAL_GIT = {real_git!r}\n"
+        "if os.environ.get('FAIL_GIT_STATUS') and 'status' in sys.argv: sys.exit(42)\n"
+        "os.execv(REAL_GIT, [REAL_GIT, *sys.argv[1:]])\n"
+    )
+    (fake_git / "git").chmod(0o755)
 
-    def rotate(repo: Path, *args: str, old=None, run_fails=False, hc_id=None):
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, git_status_fails=False, hc_id=None):
         """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
@@ -368,7 +379,9 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_fails:
             (state / "run_fails").write_text("")
-        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
+        env = {**os.environ, "PATH": f"{fake_git}{os.pathsep}{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
+        if git_status_fails:
+            env["FAIL_GIT_STATUS"] = "1"
         env.pop("HC_TERMINAL_ID", None)
         if hc_id:
             env["HC_TERMINAL_ID"] = hc_id
@@ -427,6 +440,82 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 1 and not any(l[0] == "kill" for l in log), "dirty worktree blocks rotation"
     code, _, _, _ = rotate(rrepo, "--force", old=canned)
     assert code == 0, "--force bypasses the check"
+    (rrepo / ".worktrees" / "tk" / "dirty.txt").unlink()
+
+    # T-01: rotation resolves the authoritative target AGENTS.md repos/apps boundary.
+    def commit(repo: Path, message: str = "init"):
+        git(repo, "-c", "user.name=t", "-c", "user.email=t", "add", ".")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t", "commit", "-qm", message)
+
+    def listed_repos(*paths: str):
+        (rrepo / "AGENTS.md").write_text(
+            "| Fact | Value |\n|---|---|\n| Repos / apps | " + " ".join(f"`{p}`" for p in paths) + " |\n"
+        )
+
+    repo_a, repo_b = rrepo / "repo-a", rrepo / "repo-b"
+    for repo in (repo_a, repo_b):
+        repo.mkdir()
+        git(repo, "init", "-q")
+        (repo / "tracked.txt").write_text("clean\n")
+        commit(repo)
+
+    # (a) only listed repos are checked: dirty enclosing root is irrelevant.
+    listed_repos("repo-a")
+    (rrepo / "root-dirty.txt").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+
+    # (b) a task worktree is preferred and reported with its dirty-file count.
+    git(repo_a, "worktree", "add", "-q", str(repo_a / ".worktrees" / "tk"), "-b", "feature/tk")
+    (repo_a / ".worktrees" / "tk" / "dirty.txt").write_text("x")
+    code, log, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and not any(row[0] == "kill" for row in log), (out, log)
+    assert "repo-a/.worktrees/tk: 1 uncommitted (dirty.txt)" in out, out
+    (repo_a / ".worktrees" / "tk" / "dirty.txt").unlink()
+
+    # (c) only a dirty listed repo appears in the refusal.
+    listed_repos("repo-a", "repo-b")
+    (repo_b / "dirty.txt").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "repo-b: 1 uncommitted (dirty.txt)" in out and "repo-a:" not in out, out
+    (repo_b / "dirty.txt").unlink()
+
+    # (d-f) bad listed paths and malformed metadata fail closed, never clean.
+    listed_repos("missing")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "boundary unknown: missing (path missing)" in out and "CLEAN" not in out, out
+    (rrepo / "plain").mkdir()
+    listed_repos("plain")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "boundary unknown: plain (not a git work tree)" in out and "CLEAN" not in out, out
+    listed_repos("repo-a")
+    code, _, out, _ = rotate(rrepo, old=canned, git_status_fails=True)
+    assert code == 1 and "boundary unknown: repo-a/.worktrees/tk (git status failed)" in out and "CLEAN" not in out, out
+    (rrepo / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Repos / apps | repo-a |\n")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and "boundary unknown: AGENTS.md (malformed Repos / apps row)" in out and "CLEAN" not in out, out
+
+    # (g) no row preserves the original target-only fallback.
+    (rrepo / "AGENTS.md").write_text("| Fact | Value |\n|---|---|\n| Package manager | `python3` |\n")
+    commit(rrepo, "add agents")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+
+    # (h) the fallback boundary is the task worktree; task-plan dirt is exempt (D-4), other paths are not.
+    wt = rrepo / ".worktrees" / "tk"
+    progress = wt / "docs" / "task-plans" / "tk" / "PROGRESS.md"
+    progress.write_text("dirty\n")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+    (progress.parent / "handoff-x.md").write_text("new\n")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 0 and "CLEAN" in out, out
+    (wt / "docs" / "other.md").write_text("x")
+    code, _, out, _ = rotate(rrepo, old=canned)
+    assert code == 1 and ".worktrees/tk: 1 uncommitted (docs/other.md)" in out, out
+    (wt / "docs" / "other.md").unlink()
+    (progress.parent / "handoff-x.md").unlink()
+    git(wt, "checkout", "--", "docs/task-plans/tk/PROGRESS.md")
 
     # 4. Hard-Halt: failed spawn alerts --alert-to, else the old parent, else stderr only; never literal 'pm'
     code, log, _, _ = rotate(rrepo, "--force", "--alert-to", "t7", old=canned, run_fails=True)
@@ -862,5 +951,93 @@ with tempfile.TemporaryDirectory() as qtmp:
 
     help_ps = subprocess.run([sys.executable, str(BOOTSTRAP), "persist-steering", "--help"], capture_output=True, text=True)
     assert help_ps.returncode == 0 and "Persist human / PM steering" in help_ps.stdout
+
+# T-06: agentkit sidecars with a stateful fake `hc` (rm drops the row from ls.json unless rm_fails exists)
+with tempfile.TemporaryDirectory() as _sc_tmp:
+    tmp = Path(_sc_tmp)
+    sc_hc = tmp / "schc"
+    sc_hc.mkdir()
+    (sc_hc / "hc").write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "d = os.environ['FAKE_HC_DIR']\n"
+        "open(d + '/log', 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "c = sys.argv[1]\n"
+        "if c == 'ls':\n"
+        "    if os.path.exists(d + '/ls_fails'): sys.exit(1)\n"
+        "    want = dict(a.split('=', 1) for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == '--label')\n"
+        "    rows = [{k: v for k, v in t.items() if k != '_labels'} for t in json.load(open(d + '/ls.json'))['terminals']\n"
+        "            if all(t.get('_labels', {}).get(k) == v for k, v in want.items())]\n"
+        "    sys.stdout.write(json.dumps({'terminals': rows}))\n"
+        "elif c == 'rm' and not os.path.exists(d + '/rm_fails'):\n"
+        "    j = json.load(open(d + '/ls.json')); j['terminals'] = [t for t in j['terminals'] if t['name'] != sys.argv[2]]\n"
+        "    json.dump(j, open(d + '/ls.json', 'w'))\n"
+        "elif c == 'kill': sys.exit(3)\n"
+    )
+    (sc_hc / "hc").chmod(0o755)
+    SIDECARS = Path(__file__).resolve().parent / "teardown_sidecars.py"
+    sc_repo = tmp / "screpo"
+
+
+    def sidecars(terms, files=(), fail=None, task="tk"):
+        """Run teardown_sidecars.py; return (rc, stdout, hc log rows)."""
+        shutil.rmtree(sc_repo, ignore_errors=True)
+        state = tmp / "scstate"
+        shutil.rmtree(state, ignore_errors=True)
+        state.mkdir()
+        for rel, text in files:
+            f = sc_repo / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        sc_repo.mkdir(exist_ok=True)
+        (state / "ls.json").write_text(json.dumps({"terminals": terms}))
+        if fail:
+            (state / fail).write_text("")
+        env = {**os.environ, "PATH": f"{sc_hc}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state), "HOME": str(tmp / "schome")}
+        r = subprocess.run([sys.executable, str(SIDECARS), task, "--target", str(sc_repo)], env=env, capture_output=True, text=True)
+        log = state / "log"
+        return r.returncode, r.stdout, [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+
+
+    def term(name, role, state="live", status="idle", task="tk"):
+        return {"name": name, "state": state, "status": status, "_labels": {"task": task, "role": role}}
+
+
+    ba_files = [("docs/task-plans/tk/requirements.md", "r"), ("docs/task-plans/tk/handoff-ba-tk.md", "h")]
+    arch_files = [("docs/task-plans/tk/architecture.md", "a"), ("docs/adrs/0001-x.md", "# X\n\nStatus: Proposed\n")]
+    muts = lambda log: [r for r in log if r[0] in ("kill", "rm")]
+    # (a) idle ba + artifacts -> killed + removed, PASS
+    rc, out, log = sidecars([term("ba-tk", "ba")], ba_files)
+    assert rc == 0 and "ba-tk: removed" in out and out.rstrip().endswith("PASS") and muts(log) == [["kill", "ba-tk"], ["rm", "ba-tk"]], (rc, out, log)
+    # (b) finished architect + architecture.md + Proposed ADR -> removed (not live: no kill), PASS
+    rc, out, log = sidecars([term("architect-tk", "architect", state="exited", status="done")], arch_files)
+    assert rc == 0 and "architect-tk: removed" in out and muts(log) == [["rm", "architect-tk"]], (rc, out, log)
+    # (c) working sidecar kept (verdict PASS is wrong here: it is verified and still listed -> FAIL)
+    rc, out, log = sidecars([term("ba-tk", "ba", status="working")], ba_files)
+    assert "ba-tk: kept: working" in out and not muts(log) and rc == 1, (rc, out, log)
+    # (d) artifact missing / empty -> kept with path, not listed as a failure
+    rc, out, log = sidecars([term("ba-tk", "ba")], [("docs/task-plans/tk/requirements.md", "r")])
+    assert "kept: artifact missing docs/task-plans/tk/handoff-ba-tk.md" in out and not muts(log) and rc == 0, (rc, out, log)
+    rc, out, log = sidecars([term("architect-tk", "architect")], [("docs/task-plans/tk/architecture.md", "a"), ("docs/adrs/0001-x.md", "Status: Accepted\n")])
+    assert "kept: artifact missing docs/adrs/ or docs/decisions/" in out and not muts(log), (rc, out, log)
+    rc, out, log = sidecars([term("ba-tk", "ba")], [("docs/task-plans/tk/requirements.md", ""), ("docs/task-plans/tk/handoff-ba-tk.md", "h")])
+    assert "kept: artifact missing docs/task-plans/tk/requirements.md" in out and not muts(log), (rc, out, log)
+    # (e) other task's ba, (f) same-task non-sidecar roles: untouched
+    rc, out, log = sidecars([term("ba-other", "ba", task="other"), term("lead-tk", "tech-lead"), term("dev-tk", "developer"),
+                             term("interview-tk", "interviewer"), term("sup-tk", "supervisor")], ba_files + arch_files)
+    assert rc == 0 and out.strip() == "PASS" and not muts(log), (rc, out, log)
+    # same-label-shape row of another task is not selected by the filter; only this task's ba goes
+    rc, out, log = sidecars([term("ba-tk", "ba"), term("ba-other", "ba", task="other")], ba_files)
+    assert rc == 0 and out.count("removed") == 1 and ["rm", "ba-other"] not in log and ["rm", "ba-tk"] in log, (rc, out, log)
+    assert all("task=tk" in r and "--all" in r for r in log if r[0] == "ls"), log
+    # (g) hc ls fails -> exit 2, no kill/rm
+    rc, out, log = sidecars([term("ba-tk", "ba")], ba_files, fail="ls_fails")
+    assert rc == 2 and not muts(log), (rc, out, log)
+    # (h) rm fails and terminal still listed -> FAIL exit 1
+    rc, out, log = sidecars([term("ba-tk", "ba")], ba_files, fail="rm_fails")
+    assert rc == 1 and "FAIL" in out and "ba-tk" in out, (rc, out, log)
+    # (i) no sidecars -> PASS
+    rc, out, log = sidecars([], [])
+    assert rc == 0 and out.strip() == "PASS" and not muts(log), (rc, out, log)
 
 print("bootstrap self-check: OK")

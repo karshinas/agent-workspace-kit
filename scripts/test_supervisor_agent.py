@@ -129,6 +129,65 @@ class QualityAndSteeringTest(unittest.TestCase):
         (self.repo / "docs/task-plans/t/PROGRESS.md").write_text("x")
         self.assertEqual(audit().returncode, 0)
 
+    def multi_repo(self, dirty=None):
+        """Non-git workspace root listing two sub-repos, each with .worktrees/t on feature/t."""
+        root = self.repo
+        (root / "AGENTS.md").write_text(
+            "| Fact | Value |\n|---|---|\n| Repos / apps | `a/` `b/` |\n"
+            "| Base branch (PRs target it, features branch from it) | `master` |\n")
+        for n in "ab":
+            r = root / n
+            r.mkdir()
+            run = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=Dev Tester", "-c", "user.email=dev@example.com", *a],
+                                            check=True, capture_output=True)
+            run("init", "-q", "-b", "master")
+            (r / "f").write_text("x")
+            run("add", "f")
+            run("commit", "-qm", "chore: init")
+            run("worktree", "add", "-q", str(r / ".worktrees/t"), "-b", "feature/t")
+        if dirty:
+            (root / dirty / ".worktrees/t/stray").write_text("x")
+
+    def audit(self):
+        res = cli("check-quality", "t", "--json", "--target", str(self.repo), env=self.env)
+        return res.returncode, json.loads(res.stdout)["gates"]
+
+    def test_multi_repo_non_git_root(self):
+        self.multi_repo()
+        (self.repo / "root-stray").write_text("x")  # enclosing root is not part of the boundary
+        code, g = self.audit()
+        self.assertEqual(code, 0, g)
+        self.assertTrue(g["gate2_clean_tree"]["passed"] and g["gate3_scope_isolation"]["passed"], g)
+        self.assertTrue(g["gate4_commit_hygiene"]["passed"], g)
+
+    def test_multi_repo_dirty_names_repo(self):
+        self.multi_repo(dirty="b")
+        code, g = self.audit()
+        self.assertEqual(code, 1)
+        self.assertIn("b/.worktrees/t", g["gate2_clean_tree"]["details"])
+        self.assertNotIn("a/.worktrees/t", g["gate2_clean_tree"]["details"])
+
+    def test_boundary_unknown_fails_closed(self):
+        self.multi_repo()
+        (self.repo / "AGENTS.md").write_text("| Repos / apps | `missing/` |\n")
+        code, g = self.audit()
+        self.assertEqual(code, 1)
+        self.assertIn("boundary unknown", g["gate2_clean_tree"]["details"])
+
+    def test_dirty_line_fixes(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from rotate_worker import task_exempt, resolve_task_boundary
+        self.assertTrue(task_exempt("?? docs/task-plans/t/x.md", "t"))
+        self.assertFalse(task_exempt("R  docs/task-plans/t/x.md -> src/x.md", "t"))  # rename out of the plan dir
+        self.assertFalse(task_exempt("R  src/x.py -> docs/task-plans/t/x.py", "t"))  # rename into it
+        self.assertTrue(task_exempt("R  docs/task-plans/t/a -> docs/task-plans/t/b", "t"))
+        self.assertTrue(task_exempt(" M PROGRESS.md", None) and task_exempt(" M d/PROGRESS.md", None))
+        self.assertFalse(task_exempt(" M MY_PROGRESS.md", None))
+        (self.repo / "sub").mkdir()
+        (self.repo / "AGENTS.md").write_text("  | Repos / apps | `sub` |\n")  # indented row still parsed
+        roots, why = resolve_task_boundary(self.repo.resolve(), "t")
+        self.assertEqual([l for _, l in roots], ["sub"], why)
+
     def test_persist_steering_twice(self):
         for text in ("first", "second"):
             res = cli("persist-steering", "t", "--text", text, "--target", str(self.repo), env=self.env)
