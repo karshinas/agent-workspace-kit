@@ -62,12 +62,13 @@ When a human user provides feedback, steering, or priority changes during execut
   2. Do not write those files by hand.
   3. Send immediate receipt acknowledgment back to PM:
      ```bash
-     hc send <pm> "sup-<task>: ACK S-n: <summary>"
+     hc send <pm> "sup-<alias>: ACK S-n: <summary>"
      ```
-  4. Relay directive immediately to the active Lead:
+  4. Relay directive immediately to the active Lead, only if `hc get <lead> --json` shows the Lead live AND `labels.task == <task>` (an unreadable or unknown result counts as not valid: do not forward, send `hc send <pm> "sup-<alias>: NEEDS_USER: steering S-n not delivered: Lead <lead> not live or wrong task"`; if you are rotating the Lead yourself, forward it to the new Lead once it is live instead of escalating):
      ```bash
-     hc send <lead> "USER_STEERING: <instruction>"
+     hc send <lead> "USER_STEERING [S-n]: <instruction>"
      ```
+  5. Start the 120 s only once `hc get <lead> --json` shows `status.state` idle or done; while the Lead is working (a blocking call such as `agentkit watch`, up to 900 s) keep waiting. Then wait 120 s for `ACK S-n` from the Lead. No ACK: forward the same line once more. Still none after another 120 s: `hc send <pm> "sup-<alias>: NEEDS_USER: steering S-n not acknowledged by <lead>"`.
 
 ### Inbound Lead Messages (Escalations, Milestones & Gates)
 
@@ -77,16 +78,16 @@ The Supervisor continuously reads and processes inbound messages from `lead-<tas
   - The Lead encountered a question or ambiguity requiring human product clarification.
   - Action: Immediately forward to PM without modification:
     ```bash
-    hc send <pm> "NEEDS_USER: <text>"
+    hc send <pm> "sup-<alias>: NEEDS_USER: <text>"
     ```
-* **`DONE T-xx: <summary>`**:
+* **`DONE T-xx …`** (untagged):
   - A ticket was completed and verified.
-  - Action: Append entry to `docs/task-plans/<task>/supervisor.log`. Track completed milestone progress against `docs/task-plans/<task>/PROGRESS.md`.
+  - Action: Append entry to `docs/task-plans/<task>/supervisor.log`. Track completed milestone progress against `docs/task-plans/<task>/PROGRESS.md`, then send the PM a short milestone notice (`hc send <pm> "sup-<alias>: DONE T-xx: <summary>"`). The PM receives only: `ACK S-n`, ticket/phase milestone notices, `NEEDS_USER`, `HARD-HALT` and one `COMPLETE` line on exit (routine chatter stays in `supervisor.log`).
 * **`BLOCKED: <reason>`**:
   - Work is halted on an environmental, dependency, or fatal issue.
   - Action: Log to `supervisor.log`. If it requires human intervention, notify PM:
     ```bash
-    hc send <pm> "NEEDS_USER: Task BLOCKED: <reason>"
+    hc send <pm> "sup-<alias>: NEEDS_USER: Task BLOCKED: <reason>"
     ```
 * **`ROTATE: <reason>`**:
   - The Lead requests context rotation (e.g., phase boundary reached, ticket threshold hit, or context size trigger).
@@ -199,12 +200,12 @@ When an engine exhausts tokens, encounters rate limits, or hits a provider quota
 3. Verify that the revived terminal resumes execution.
 
 ### Stall & Deadlock Detection (Heartbeat Monitor)
-- If a Lead terminal produces no output and transitions no tickets for more than 5 minutes (300 seconds):
+- If a Lead terminal produces no output and transitions no tickets for more than 5 minutes (300 seconds; a Lead inside a blocking `agentkit watch` with a live worker is not stalled):
   1. Capture current screen: `hc read --lines 30 <lead>`.
   2. Check status of child workers: `hc ls --all --label task=<task>`.
   3. Send probe ping: `hc send <lead> "STATUS_CHECK: supervisor heartbeat"`.
 - If inactivity reaches 10 minutes (600 seconds) without response:
   - Notify PM immediately with diagnostic context:
     ```bash
-    hc send <pm> "NEEDS_USER: lead-<task> stalled (>600s inactivity). Diagnostic state: <summary>"
+    hc send <pm> "sup-<alias>: NEEDS_USER: lead-<task> stalled (>600s inactivity). Diagnostic state: <summary>"
     ```

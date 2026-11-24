@@ -24,6 +24,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from rotate_worker import clean_boundary, resolve_task_boundary  # rotate_worker imports neither bootstrap nor this module
+
 CONVENTIONAL_COMMIT_RE = re.compile(
     r"^(feat|fix|chore|docs|test|refactor|style|perf|ci|build)(\([^\)]+\))?(!)?: .+$"
 )
@@ -135,63 +137,13 @@ def check_gate1_checks(target: Path, worktree: Path) -> dict:
         }
 
 
-def check_gate2_clean_tree(worktree: Path, task: str) -> dict:
-    """Gate 2: Clean working tree (only docs/task-plans/<task>/ permitted)."""
-    try:
-        out = subprocess.check_output(
-            ["git", "-C", str(worktree), "status", "--porcelain", "-u"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-    except Exception as exc:
-        return {
-            "name": "Clean working tree",
-            "passed": False,
-            "details": f"Failed to execute git status: {exc}",
-        }
-
-    if not out:
-        return {
-            "name": "Clean working tree",
-            "passed": True,
-            "details": "Working tree is completely clean.",
-        }
-
-    permitted_prefix = f"docs/task-plans/{task}/"
-    uncommitted_code_files = []
-
-    for line in out.splitlines():
-        if len(line) < 4:
-            continue
-        file_path = line[3:].strip()
-        if " -> " in file_path:
-            file_path = file_path.split(" -> ")[1].strip()
-
-        # Check if file is within permitted prefix
-        normalized = file_path.replace("\\", "/")
-        if normalized.endswith("/"):
-            # Check if all files in this directory belong to permitted prefix
-            disk_dir = worktree / normalized
-            if disk_dir.is_dir():
-                sub_files = [p for p in disk_dir.rglob("*") if p.is_file()]
-                if sub_files and all(str(p.relative_to(worktree)).replace("\\", "/").startswith(permitted_prefix) for p in sub_files):
-                    continue
-            uncommitted_code_files.append(file_path)
-        elif not normalized.startswith(permitted_prefix):
-            uncommitted_code_files.append(file_path)
-
-    if uncommitted_code_files:
-        return {
-            "name": "Clean working tree",
-            "passed": False,
-            "uncommitted_files": uncommitted_code_files,
-            "details": f"Uncommitted codebase changes detected ({len(uncommitted_code_files)} files): {', '.join(uncommitted_code_files[:5])}",
-        }
-
+def check_gate2_clean_tree(target: Path, task: str) -> dict:
+    """Gate 2: every boundary path from AGENTS.md is clean (only docs/task-plans/<task>/ permitted); fail closed when unknown."""
+    clean, why = clean_boundary(target, task)
     return {
         "name": "Clean working tree",
-        "passed": True,
-        "details": f"Working tree clean (only permitted task artifacts under {permitted_prefix}).",
+        "passed": clean,
+        "details": f"Boundary clean (only permitted task artifacts under docs/task-plans/{task}/)." if clean else why,
     }
 
 
@@ -342,6 +294,14 @@ def check_gate4_commit_hygiene(worktree: Path, base_ref: str | None) -> dict:
     }
 
 
+def merge_gates(results: list[tuple[str, dict]]) -> dict:
+    """One result unchanged; several → passed only if all passed, details prefixed by repo label."""
+    if len(results) == 1:
+        return results[0][1]
+    return {**results[0][1], "passed": all(r["passed"] for _, r in results),
+            "details": " | ".join(f"{label}: {r['details']}" for label, r in results)}
+
+
 def check_quality(task: str, target: Path = Path(".")) -> dict:
     """Execute all 4 Pre-Rotation Quality Gates and return structured audit results."""
     target_path = Path(target).resolve()
@@ -354,9 +314,11 @@ def check_quality(task: str, target: Path = Path(".")) -> dict:
     base_ref = resolve_base_ref(worktree, base_name)
 
     g1 = check_gate1_checks(target_path, worktree)
-    g2 = check_gate2_clean_tree(worktree, task)
-    g3 = check_gate3_scope_isolation(worktree, task, base_ref)
-    g4 = check_gate4_commit_hygiene(worktree, base_ref)
+    g2 = check_gate2_clean_tree(target_path, task)
+    # Gates 3/4 run per boundary repo: the workspace root may not be a git repo.
+    roots = resolve_task_boundary(target_path, task)[0] or [(worktree, ".")]
+    g3 = merge_gates([(label, check_gate3_scope_isolation(p, task, resolve_base_ref(p, base_name))) for p, label in roots])
+    g4 = merge_gates([(label, check_gate4_commit_hygiene(p, resolve_base_ref(p, base_name))) for p, label in roots])
 
     gates = {
         "gate1_checks": g1,
