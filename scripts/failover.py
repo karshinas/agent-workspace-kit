@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rotate_worker import read_terminal  # noqa: E402
+from rotate_worker import _alert, read_terminal, undelivered_alert, undelivered_reason  # noqa: E402
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -229,6 +229,9 @@ def execute_failover(
         res = subprocess.run(dispatch_cmd, capture_output=True, text=True)
         if res.returncode == 0:
             print(f"  ✓ Failover complete. Worker {worker_name} running on {next_engine}.")
+            if reason := undelivered_reason(res.stdout):
+                print(f"  ⚠️ First message NOT delivered to {worker_name}: {reason}")
+                _alert(parent, "NEEDS_USER: " + undelivered_alert(worker_name, reason))
             return 0
         else:
             print(f"Error: hc run failed (rc {res.returncode}) spawning {worker_name} on {next_engine}: "

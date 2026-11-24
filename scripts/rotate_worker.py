@@ -174,6 +174,41 @@ def resume_brief(task: str, parent: str | None) -> str:
     )
 
 
+def undelivered_reason(run_stdout: str) -> str | None:
+    """Extract reason if first_message.sent is False from hc run --bg JSON output; None otherwise."""
+    if not isinstance(run_stdout, str) or not run_stdout.strip():
+        return None
+    try:
+        data = json.loads(run_stdout)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    fm = data.get("first_message")
+    if not isinstance(fm, dict):
+        return None
+    if fm.get("sent") is False:
+        return fm.get("reason") or "unknown"
+    return None
+
+
+def undelivered_alert(name: str, reason: str) -> str:
+    """Format human-actionable message when worker failed to receive initial brief."""
+    return f"{name} did not receive its brief ({reason}). Run hc read {name}, resolve the dialog, then resend the brief. Not resent automatically."
+
+
+def _alert(dest: str | None, msg: str) -> None:
+    """Send alert message to target terminal via hc send, or fall back to stderr."""
+    if dest:
+        try:
+            sent = subprocess.run(["hc", "send", dest, msg], stderr=subprocess.DEVNULL, check=False)
+            if sent.returncode == 0:
+                return
+        except Exception:
+            pass
+    print(msg, file=sys.stderr)
+
+
 def execute_rotate(
     worker_name: str,
     target: Path,
@@ -270,20 +305,16 @@ def execute_rotate(
         if run_res.returncode != 0:
             raise RuntimeError(f"Spawn command failed with code {run_res.returncode}: {run_res.stderr.strip()}")
         print(f" ✔ Terminal '{worker_name}' spawned.")
+        undelivered = undelivered_reason(run_res.stdout)
+        if undelivered:
+            print(f" ⚠️ First message NOT delivered to {worker_name}: {undelivered}")
+            _alert(alert_to or parent, "NEEDS_USER: " + undelivered_alert(worker_name, undelivered))
     except Exception as e:
         # HARD-HALT FAIL-SAFE TRIGGERED
         print(f"\n❌ HARD-HALT TRIGGERED: Cold resume failed for '{worker_name}': {e}")
         alert_msg = f"HARD-HALT: Failed to cold-resume {worker_name} during context rotation: {e}. Old terminal was removed; respawn manually."
         dest = alert_to or parent
-        if dest:
-            try:
-                sent = subprocess.run(["hc", "send", dest, alert_msg], stderr=subprocess.DEVNULL, check=False)
-                if sent.returncode != 0:
-                    print(alert_msg, file=sys.stderr)
-            except Exception:
-                print(alert_msg, file=sys.stderr)
-        else:
-            print(alert_msg, file=sys.stderr)
+        _alert(dest, alert_msg)
         return 2
 
     # 8. Post-spawn verification

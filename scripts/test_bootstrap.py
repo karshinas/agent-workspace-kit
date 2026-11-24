@@ -356,6 +356,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
         "    sys.stdout.write(open(d + '/get.json').read())\n"
         "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(int(open(d + '/run_fails').read() or 1))\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_out'): sys.stdout.write(open(d + '/run_out').read())\n"
     )
     (fake / "hc").chmod(0o755)
     fake_git = tmp / "fakegit"
@@ -370,7 +371,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     (fake_git / "git").chmod(0o755)
 
-    def rotate(repo: Path, *args: str, old=None, run_fails=False, git_status_fails=False, hc_id=None):
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, git_status_fails=False, hc_id=None, run_out=None):
         """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
@@ -379,6 +380,8 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_fails:
             (state / "run_fails").write_text("")
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
         env = {**os.environ, "PATH": f"{fake_git}{os.pathsep}{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
         if git_status_fails:
             env["FAIL_GIT_STATUS"] = "1"
@@ -531,6 +534,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 0 and "--parent t142 --cwd /old/cwd --label task=tk --label role=tech-lead" in out, out
     assert [l[0] for l in log] == ["get"], log
 
+    # T-06: rotate undelivered first_message handling
+    blocked_out = json.dumps({"first_message": {"sent": False, "reason": "t9 is blocked (permission)"}})
+    code, log, out, _ = rotate(rrepo, "--force", "--alert-to", "t77", old=canned, run_out=blocked_out)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 0 and "⚠️ First message NOT delivered to lead-tk: t9 is blocked (permission)" in out, out
+    assert len(sends) == 1 and sends[0][1] == "t77" and "NEEDS_USER:" in sends[0][2] and "did not receive its brief" in sends[0][2], log
+
+    code, log, out, _ = rotate(rrepo, "--force", old=canned, run_out=blocked_out)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 0 and "⚠️ First message NOT delivered to lead-tk: t9 is blocked (permission)" in out, out
+    assert len(sends) == 1 and sends[0][1] == "t142" and "NEEDS_USER:" in sends[0][2] and "did not receive its brief" in sends[0][2], log
+
+    for ro in (json.dumps({"first_message": {"sent": True}}), "{}", "not json"):
+        code, log, out, _ = rotate(rrepo, "--force", old=canned, run_out=ro)
+        assert code == 0 and not any(l[0] == "send" for l in log) and "First message NOT delivered" not in out, (ro, log, out)
+
     # Failover with fake hc and fake engine binaries (absolute path expected in `hc run`)
     FAILOVER_PY = Path(__file__).resolve().parent / "failover.py"
     engbin = tmp / "engbin"
@@ -545,7 +564,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (fo_home / ".config" / "herdr-core" / "templates").mkdir(parents=True)
     (fo_home / ".config" / "herdr-core" / "templates" / "developer.md").write_text("---\nname: developer\n---\nTMPL-BODY-XYZ\n")
 
-    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None, bins=engbin, run_rc=None):
+    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None, bins=engbin, run_rc=None, run_out=None):
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
         state.mkdir()
@@ -553,6 +572,8 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_rc is not None:
             (state / "run_fails").write_text(str(run_rc))
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
         env = {**os.environ, "PATH": f"{fake}{os.pathsep}{bins}{os.pathsep}{base_path or os.environ['PATH']}",
                "FAKE_HC_DIR": str(state), "HOME": str(home)}
         env.pop("HC_TERMINAL_ID", None)
@@ -617,6 +638,33 @@ with tempfile.TemporaryDirectory() as tmp:
     code, log, out = failover(old=fo_old, run_rc=2)
     assert code == 3 and "hc run failed (rc 2) spawning dev-T01 on agy" in out and "old worker was already removed" in out, (code, out)
     assert [l[0] for l in log if l[0] in ("kill", "rm", "run")] == ["kill", "rm", "run"], log
+
+    # T-06: failover undelivered first_message handling
+    code, log, out = failover(old=fo_old, run_out=blocked_out)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 0 and "⚠️ First message NOT delivered to dev-T01: t9 is blocked (permission)" in out, out
+    assert len(sends) == 1 and sends[0][1] == "t142" and "NEEDS_USER:" in sends[0][2] and "did not receive its brief" in sends[0][2], log
+
+    for ro in (json.dumps({"first_message": {"sent": True}}), "{}", "not json"):
+        code, log, out = failover(old=fo_old, run_out=ro)
+        assert code == 0 and not any(l[0] == "send" for l in log) and "First message NOT delivered" not in out, (ro, log, out)
+
+    # Unit tests for rotate_worker.undelivered_reason and undelivered_alert
+    from rotate_worker import undelivered_alert, undelivered_reason
+    assert undelivered_reason('{"first_message":{"sent":false,"reason":"r"}}') == "r"
+    assert undelivered_reason('{"first_message":{"sent":false}}') == "unknown"
+    assert undelivered_reason('{"first_message":{"sent":false,"reason":null}}') == "unknown"
+    assert undelivered_reason('{"first_message":{"sent":false,"reason":""}}') == "unknown"
+    assert undelivered_reason('{"first_message":{"sent":true}}') is None
+    assert undelivered_reason('{}') is None
+    assert undelivered_reason('') is None
+    assert undelivered_reason('not json') is None
+    assert undelivered_reason('[]') is None
+    assert undelivered_reason('null') is None
+    assert undelivered_reason('123') is None
+    assert undelivered_reason('{"first_message":"string"}') is None
+    assert undelivered_reason('{"first_message":null}') is None
+    assert undelivered_alert("dev-T01", "some reason") == "dev-T01 did not receive its brief (some reason). Run hc read dev-T01, resolve the dialog, then resend the brief. Not resent automatically."
 
     # `agentkit supervise` (AI Agent Supervisor) with a fake `hc`: `get` reads per-name state files, `run` is logged.
     suphc = tmp / "suphc"
