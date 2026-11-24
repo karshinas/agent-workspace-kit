@@ -6,6 +6,8 @@ Usage:
   agentkit failover <worker-name>
 
 Switches a stalled or quota-limited Herdr worker to the next available engine in its role's failover chain.
+
+Exit codes: 0 done · 1 config/environment error (nothing killed) · 2 chain exhausted · 3 hc run failed (old worker removed)
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rotate_worker import read_terminal  # noqa: E402
+from rotate_worker import _alert, read_terminal, undelivered_alert, undelivered_reason  # noqa: E402
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -132,6 +134,10 @@ def execute_failover(
 
     engines_cfg = roles_data.get("engines", {})
     available_bins = {name for name, cfg in engines_cfg.items() if shutil.which(cfg.get("bin", name))}
+    if not available_bins:
+        bins = ", ".join(cfg.get("bin", name) for name, cfg in engines_cfg.items())
+        print(f"Error: none of the configured engine binaries ({bins}) is on PATH.")
+        return 1
 
     # Detect current engine
     old = read_terminal(worker_name)
@@ -157,7 +163,7 @@ def execute_failover(
         candidates = chain[current_idx + 1 :] if current_idx >= 0 else chain[1:]
         for candidate in candidates:
             eng = candidate.get("engine")
-            if eng in available_bins or not available_bins:
+            if eng in available_bins:
                 next_entry = candidate
                 break
 
@@ -223,10 +229,14 @@ def execute_failover(
         res = subprocess.run(dispatch_cmd, capture_output=True, text=True)
         if res.returncode == 0:
             print(f"  ✓ Failover complete. Worker {worker_name} running on {next_engine}.")
+            if reason := undelivered_reason(res.stdout):
+                print(f"  ⚠️ First message NOT delivered to {worker_name}: {reason}")
+                _alert(parent, "NEEDS_USER: " + undelivered_alert(worker_name, reason))
             return 0
         else:
-            print(f"  WARNING: hc run failed ({res.returncode}): {res.stderr.strip()}")
-            return res.returncode
+            print(f"Error: hc run failed (rc {res.returncode}) spawning {worker_name} on {next_engine}: "
+                  f"{res.stderr.strip()}; the old worker was already removed.")
+            return 3
     else:
         print("  'hc' CLI not found on PATH. Run the following command manually:")
         print(f"  {cmd_str} {shlex.quote(brief)}")

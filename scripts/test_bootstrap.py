@@ -355,7 +355,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "if sys.argv[1] == 'get':\n"
         "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
         "    sys.stdout.write(open(d + '/get.json').read())\n"
-        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(1)\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_fails'): sys.exit(int(open(d + '/run_fails').read() or 1))\n"
+        "if sys.argv[1] == 'run' and os.path.exists(d + '/run_out'): sys.stdout.write(open(d + '/run_out').read())\n"
     )
     (fake / "hc").chmod(0o755)
     fake_git = tmp / "fakegit"
@@ -370,7 +371,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     (fake_git / "git").chmod(0o755)
 
-    def rotate(repo: Path, *args: str, old=None, run_fails=False, git_status_fails=False, hc_id=None):
+    def rotate(repo: Path, *args: str, old=None, run_fails=False, git_status_fails=False, hc_id=None, run_out=None):
         """Run rotate_worker.py for 'lead-tk'; return (returncode, hc log lines, stdout, stderr)."""
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
@@ -379,6 +380,8 @@ with tempfile.TemporaryDirectory() as tmp:
             (state / "get.json").write_text(json.dumps(old))
         if run_fails:
             (state / "run_fails").write_text("")
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
         env = {**os.environ, "PATH": f"{fake_git}{os.pathsep}{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_HC_DIR": str(state)}
         if git_status_fails:
             env["FAIL_GIT_STATUS"] = "1"
@@ -531,6 +534,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert code == 0 and "--parent t142 --cwd /old/cwd --label task=tk --label role=tech-lead" in out, out
     assert [l[0] for l in log] == ["get"], log
 
+    # T-06: rotate undelivered first_message handling
+    blocked_out = json.dumps({"first_message": {"sent": False, "reason": "t9 is blocked (permission)"}})
+    code, log, out, _ = rotate(rrepo, "--force", "--alert-to", "t77", old=canned, run_out=blocked_out)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 0 and "⚠️ First message NOT delivered to lead-tk: t9 is blocked (permission)" in out, out
+    assert len(sends) == 1 and sends[0][1] == "t77" and "NEEDS_USER:" in sends[0][2] and "did not receive its brief" in sends[0][2], log
+
+    code, log, out, _ = rotate(rrepo, "--force", old=canned, run_out=blocked_out)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 0 and "⚠️ First message NOT delivered to lead-tk: t9 is blocked (permission)" in out, out
+    assert len(sends) == 1 and sends[0][1] == "t142" and "NEEDS_USER:" in sends[0][2] and "did not receive its brief" in sends[0][2], log
+
+    for ro in (json.dumps({"first_message": {"sent": True}}), "{}", "not json"):
+        code, log, out, _ = rotate(rrepo, "--force", old=canned, run_out=ro)
+        assert code == 0 and not any(l[0] == "send" for l in log) and "First message NOT delivered" not in out, (ro, log, out)
+
     # Failover with fake hc and fake engine binaries (absolute path expected in `hc run`)
     FAILOVER_PY = Path(__file__).resolve().parent / "failover.py"
     engbin = tmp / "engbin"
@@ -538,17 +557,24 @@ with tempfile.TemporaryDirectory() as tmp:
     for eng in ("claude", "agy", "codex"):
         (engbin / eng).write_text("#!/bin/sh\n")
         (engbin / eng).chmod(0o755)
+    pyb = tmp / "pybin"  # hermetic PATH tail: only python3 (fake hc shebang), no real engines
+    pyb.mkdir()
+    (pyb / "python3").symlink_to(sys.executable)
     fo_home = tmp / "fohome"
     (fo_home / ".config" / "herdr-core" / "templates").mkdir(parents=True)
     (fo_home / ".config" / "herdr-core" / "templates" / "developer.md").write_text("---\nname: developer\n---\nTMPL-BODY-XYZ\n")
 
-    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None):
+    def failover(*args: str, old=None, home=fo_home, hc_id=None, base_path=None, bins=engbin, run_rc=None, run_out=None):
         state = tmp / "fakestate"
         shutil.rmtree(state, ignore_errors=True)
         state.mkdir()
         if old is not None:
             (state / "get.json").write_text(json.dumps(old))
-        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{engbin}{os.pathsep}{base_path or os.environ['PATH']}",
+        if run_rc is not None:
+            (state / "run_fails").write_text(str(run_rc))
+        if run_out is not None:
+            (state / "run_out").write_text(run_out)
+        env = {**os.environ, "PATH": f"{fake}{os.pathsep}{bins}{os.pathsep}{base_path or os.environ['PATH']}",
                "FAKE_HC_DIR": str(state), "HOME": str(home)}
         env.pop("HC_TERMINAL_ID", None)
         if hc_id:
@@ -589,13 +615,56 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "task=other" in next(l for l in log if l[0] == "run") and "task=tk" not in next(l for l in log if l[0] == "run")
     # N-4: engine binary missing from PATH -> error, nothing killed or spawned (agy is next after claude)
     (engbin / "agy").unlink()
-    code, log, out = failover("--to", "agy", old=fo_old, base_path="/usr/bin:/bin")
+    code, log, out = failover("--to", "agy", old=fo_old, base_path=str(pyb))
     assert code == 1 and "not found on PATH" in out and not any(l[0] in ("kill", "run") for l in log), (code, out, log)
     (engbin / "agy").write_text("#!/bin/sh\n")
     (engbin / "agy").chmod(0o755)
     # 4. exhausted chain (already on the last engine) returns 2 and spawns nothing
     code, log, out = failover(old={**fo_old, "argv": [str(engbin / "codex")]})
     assert code == 2 and not any(l[0] in ("kill", "run") for l in log), (code, log)
+    # T-01a: no configured engine binary on PATH -> rc 1, nothing killed/removed/spawned
+    nobins = tmp / "nobins"
+    nobins.mkdir()
+    code, log, out = failover(old=fo_old, bins=nobins, base_path=str(pyb))
+    assert code == 1 and "none of the configured engine binaries" in out and not any(l[0] in ("kill", "rm", "run") for l in log), (code, out, log)
+    # T-01b: only the LAST chain engine installed -> chosen (not a bare/absent one)
+    lastonly = tmp / "lastonly"
+    lastonly.mkdir()
+    (lastonly / "codex").symlink_to(engbin / "codex")
+    code, log, out = failover(old=fo_old, bins=lastonly, base_path=str(pyb))
+    run_argv = next(l for l in log if l[0] == "run")
+    assert code == 0 and run_argv[run_argv.index("role=developer") + 1] == str(lastonly / "codex"), (code, out, run_argv)
+    # T-01d: hc run fails (rc 2) -> failover rc 3 with the old worker already removed
+    code, log, out = failover(old=fo_old, run_rc=2)
+    assert code == 3 and "hc run failed (rc 2) spawning dev-T01 on agy" in out and "old worker was already removed" in out, (code, out)
+    assert [l[0] for l in log if l[0] in ("kill", "rm", "run")] == ["kill", "rm", "run"], log
+
+    # T-06: failover undelivered first_message handling
+    code, log, out = failover(old=fo_old, run_out=blocked_out)
+    sends = [l for l in log if l[0] == "send"]
+    assert code == 0 and "⚠️ First message NOT delivered to dev-T01: t9 is blocked (permission)" in out, out
+    assert len(sends) == 1 and sends[0][1] == "t142" and "NEEDS_USER:" in sends[0][2] and "did not receive its brief" in sends[0][2], log
+
+    for ro in (json.dumps({"first_message": {"sent": True}}), "{}", "not json"):
+        code, log, out = failover(old=fo_old, run_out=ro)
+        assert code == 0 and not any(l[0] == "send" for l in log) and "First message NOT delivered" not in out, (ro, log, out)
+
+    # Unit tests for rotate_worker.undelivered_reason and undelivered_alert
+    from rotate_worker import undelivered_alert, undelivered_reason
+    assert undelivered_reason('{"first_message":{"sent":false,"reason":"r"}}') == "r"
+    assert undelivered_reason('{"first_message":{"sent":false}}') == "unknown"
+    assert undelivered_reason('{"first_message":{"sent":false,"reason":null}}') == "unknown"
+    assert undelivered_reason('{"first_message":{"sent":false,"reason":""}}') == "unknown"
+    assert undelivered_reason('{"first_message":{"sent":true}}') is None
+    assert undelivered_reason('{}') is None
+    assert undelivered_reason('') is None
+    assert undelivered_reason('not json') is None
+    assert undelivered_reason('[]') is None
+    assert undelivered_reason('null') is None
+    assert undelivered_reason('123') is None
+    assert undelivered_reason('{"first_message":"string"}') is None
+    assert undelivered_reason('{"first_message":null}') is None
+    assert undelivered_alert("dev-T01", "some reason") == "dev-T01 did not receive its brief (some reason). Run hc read dev-T01, resolve the dialog, then resend the brief. Not resent automatically."
 
     # `agentkit supervise` (AI Agent Supervisor) with a fake `hc`: `get` reads per-name state files, `run` is logged.
     suphc = tmp / "suphc"
@@ -1039,5 +1108,29 @@ with tempfile.TemporaryDirectory() as _sc_tmp:
     # (i) no sidecars -> PASS
     rc, out, log = sidecars([], [])
     assert rc == 0 and out.strip() == "PASS" and not muts(log), (rc, out, log)
+# T-03: a roles.json with `"roles": null` must not crash bootstrap or be rewritten; failover exit codes propagate.
+with tempfile.TemporaryDirectory() as t3:
+    t3 = Path(t3)
+    h3, p3 = t3 / "home", t3 / "proj"
+    h3.mkdir()
+    p3.mkdir()
+    git(p3, "init", "-q")
+    (p3 / ".agents").mkdir()
+    rj = p3 / ".agents" / "roles.json"
+    for bad, msg in (('{"roles": null, "engines": {}}', "unexpected shape"), ("{", "invalid JSON")):
+        rj.write_text(bad)
+        for flags in ((), ("--update",), ("--preset", "all-claude")):
+            out3 = run(p3, h3, *flags)
+            assert msg in out3 and rj.read_bytes() == bad.encode(), f"{bad!r} {flags}"
+    assert "--configure/--preset skipped" in out3, "preset skip note"
+    pb3 = t3 / "pybin"
+    pb3.mkdir()
+    (pb3 / "python3").symlink_to(sys.executable)
+    empty3 = t3 / "empty"
+    empty3.mkdir()
+    res3 = subprocess.run([sys.executable, str(BOOTSTRAP), "failover", "dev-x", "--target", str(empty3)],
+                          env={**os.environ, "HOME": str(h3), "PATH": str(pb3)}, capture_output=True, text=True)
+    assert res3.returncode == 1 and "none of the configured engine binaries" in res3.stdout, \
+        f"agentkit failover must propagate failover.py's exit code 1, got {res3.returncode}: {res3.stdout}{res3.stderr}"
 
 print("bootstrap self-check: OK")
