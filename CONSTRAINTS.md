@@ -27,7 +27,7 @@ This non-interactive analysis applies the project floor. Broader numeric quality
 
 ## Unset thresholds
 
-Decided (GAP-03): `ACK_WINDOW` 120 s, `ACK_RETRIES` 1, `STALL_WINDOW` 300 s, centralized at the top of `scripts/supervise_task.py` with one-line rationales; not measured against real Herdr latency. De-duplication is one PM notice per episode (ends on a progress signal), not a number.
+Decided (GAP-03; D-1 kept the upstream stall timing): Lead steering ACK window 120 s (counted once the Lead is idle or done), 1 resend, stall probe at 300 s and PM `NEEDS_USER` stall notice at 600 s. They are instructions to the AI supervisor in `core/skills/ai-agent-supervisor/SKILL.md` (§2, §5) and `core/templates/supervisor.md`, not code constants; not measured against real Herdr latency. De-duplication is one PM notice per episode (ends on a progress signal), not a number.
 
 ## Exceptions
 

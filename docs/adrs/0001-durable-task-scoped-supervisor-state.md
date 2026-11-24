@@ -8,21 +8,27 @@ Proposed
 
 ## Context
 
-The `pm-supervisor-stall-notes` requirements address two linked failures: rotation cleanliness was checked at an enclosing workspace root instead of the task repositories, and steering could be submitted without proof that the waiting Lead received it. The current supervisor is a Python process scoped to one task and already owns Lead lifecycle monitoring. Herdr `hc send` submission alone does not establish downstream receipt.
+The `pm-supervisor-stall-notes` requirements address two linked failures: rotation cleanliness was checked at an enclosing workspace root instead of the task repositories, and steering could be submitted without proof that the waiting Lead received it. The supervisor is an AI CLI agent terminal (`sup-<alias>`, role `supervisor`), not a script; it already owns Lead lifecycle, relay and stall monitoring. Herdr `hc send` submission alone does not establish downstream receipt.
 
-The design must preserve task isolation, recover pending steering after restart, refuse to infer clean/delivered/idle from failed reads, and avoid adding unrelated infrastructure. Requirements FR-01..FR-09 and BR-01..BR-05 are the source of these constraints.
+The design must preserve task isolation, keep pending steering recoverable from disk, refuse to infer clean/delivered/idle from failed reads, and avoid adding unrelated infrastructure. Requirements FR-01..FR-09 and BR-01..BR-05 are the source of these constraints.
 
 ## Decision
 
-Keep task orchestration in the existing per-task Python supervisor. Resolve Git cleanliness against the configured task repositories/worktrees from project facts, not an assumed workspace root. Before forwarding PM steering, append a correlated event to the task plan's durable journal; track forwarding and require an explicit Lead acknowledgement before reporting receipt. Use the supervisor's tick loop for bounded retry and stall detection, with unknown I/O states surfaced as unknown/error.
+Keep orchestration in the AI supervisor and give it deterministic helpers for the parts that must not depend on model judgement:
 
-The concrete journal schema, task path resolution rules, PM event deduplication, and delayed PM re-check mechanism remain design questions to close before implementation. In particular, this ADR does not establish that a running supervisor's future stall notice satisfies FR-07 if the PM promises a separate timed re-check.
+- `scripts/persist_steering.py` (`agentkit persist-steering`) assigns `S-<n>` and appends to `clarifications.md` and `steering.jsonl` before the supervisor forwards steering.
+- `scripts/check_quality.py` (`agentkit check-quality`) is the single definition of the pre-rotation gates and uses the boundary resolver.
+- `resolve_task_boundary` / `clean_boundary` in `scripts/rotate_worker.py` resolve the task repositories or worktrees from `AGENTS.md` Project facts (imported by `check_quality.py` as `from rotate_worker import ...`); an unknown or unreadable boundary refuses rotation (no Repos row -> the target itself).
+
+The delivery contract is prose in `core/skills/ai-agent-supervisor/SKILL.md` and `core/templates/supervisor.md`: PM sends `USER_STEERING` to the supervisor only; the supervisor persists it, sends `ACK S-n` to the PM and forwards to the live Lead of the same task; the Lead replies `ACK S-n` (120 s counted once the Lead is idle or done), one resend, then `sup-<alias>: NEEDS_USER: … not acknowledged`; a stalled Lead is probed at 300 s and escalated to the PM at 600 s. The PM treats steering as received only on `ACK S-n` and never promises a timed re-check without a showable scheduler.
+
+Retry journaling, de-duplication and restart replay are not implemented in code (accepted risk R-a: timing is approximate and relies on the AI supervisor following its instructions).
 
 ## Alternatives Considered
 
 ### Check the supervisor's `--target` as one Git boundary
 
-- Pros: Matches the current `clean_boundary(target, task)` interface and is simple.
+- Pros: Matches the pre-T-01 single-root check, `clean_boundary(target, task)`, and is simple.
 - Cons: The target may be a workspace containing several application repositories or unrelated changes; it caused the observed false refusal. It does not handle a missing/unreadable boundary safely.
 - Rejected: It cannot satisfy FR-01 or the task isolation requirement.
 
@@ -40,11 +46,11 @@ The concrete journal schema, task path resolution rules, PM event deduplication,
 
 ## Consequences
 
-- The task plan becomes the recovery source for pending steering and relevant event state.
-- Message IDs, event ordering, deduplication, and replacement-Lead identity checks become protocol contracts.
-- Boundary resolution must define its authoritative `AGENTS.md`, relative path base, worktree selection, and multi-repository behavior.
-- Failed filesystem, Git, and Herdr reads/writes remain pending or unknown and must produce actionable operational events; they must not be interpreted as success.
-- Existing protocol docs and fake-`hc` tests must be updated together. No product implementation is authorized by this proposal.
+- The task plan (`clarifications.md`, `steering.jsonl`, `supervisor.log`, `PROGRESS.md`) is the recovery source; a replacement supervisor or Lead cold-resumes from it.
+- ACK, retry and stall behaviour is only as reliable as the AI supervisor's adherence to its prose contract; there is no code that proves a resend or stall notice happened.
+- Boundary resolution is deterministic and shared by rotation and the quality gates; failed filesystem or Git reads refuse rather than report clean.
+- Failed filesystem, Git and Herdr reads/writes remain pending or unknown and must produce actionable operational events, not success.
+- Docs and the fake-`hc` tests must change together. No further product implementation is authorized by this proposal.
 
 ## Revisit when
 

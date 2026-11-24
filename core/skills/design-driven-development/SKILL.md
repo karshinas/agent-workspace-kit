@@ -28,7 +28,7 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 >   ```bash
 >   agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow and 03-implementation-plan in docs/task-plans/<task>/, then send NEEDS_USER: plan ready for Go."
 >   ```
-> - **MANDATORY SUPERVISION**: The PM starts the AI Agent Supervisor `sup-<alias>` (`agentkit supervise`, an AI CLI agent terminal, not a script), which spawns `lead-<alias>`. The PM never runs a blocking watch: it answers status questions from `PROGRESS.md` and `supervisor.log`, and receives only `NEEDS_USER` and `HARD-HALT` lines, plus one `COMPLETE` line when the supervisor exits. Present the upfront "Go" gate to the user when the Lead's plan arrives as `NEEDS_USER`.
+> - **MANDATORY SUPERVISION**: The PM starts the AI Agent Supervisor `sup-<alias>` (`agentkit supervise`, an AI CLI agent terminal, not a script), which spawns `lead-<alias>`. The PM never runs a blocking watch: it answers status questions from `PROGRESS.md` and `supervisor.log`, and receives only: `ACK S-n`, ticket/phase milestone notices, `NEEDS_USER`, `HARD-HALT` and one `COMPLETE` line on exit (routine chatter stays in `supervisor.log`). Present the upfront "Go" gate to the user when the Lead's plan arrives as `NEEDS_USER`.
 
 1. PM asks for a task slug (`move-in-requests`) and starts the supervisor, which spawns the Tech Lead.
 2. **Resuming?** If `docs/task-plans/<task>/PROGRESS.md` exists → run the resume handshake (`herdr-protocol` §6) and jump to Step 4.
