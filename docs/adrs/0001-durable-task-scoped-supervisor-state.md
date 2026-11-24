@@ -1,10 +1,12 @@
 # ADR-0001: Durable task-scoped supervisor state
 
 ## Status
-Proposed
+Accepted
 
 ## Date
 2026-11-23
+
+Accepted: 2026-11-24
 
 ## Context
 
@@ -51,6 +53,14 @@ Retry journaling, de-duplication and restart replay are not implemented in code 
 - Boundary resolution is deterministic and shared by rotation and the quality gates; failed filesystem or Git reads refuse rather than report clean.
 - Failed filesystem, Git and Herdr reads/writes remain pending or unknown and must produce actionable operational events, not success.
 - Docs and the fake-`hc` tests must change together. No further product implementation is authorized by this proposal.
+
+## Lessons learned
+
+- Real `hc ls --json` rows carry no `labels`; filter with `hc --label` instead (T-06 first version always printed PASS).
+- Gate 2 needed the same task boundary as rotation, or the workspace-root false positive stayed (T-08).
+- The 120 s ACK clock must start only once the Lead is idle or done, not while it sits in a blocking `agentkit watch` (T-09 review).
+- Successful rotation, failover and resend stay in `supervisor.log`; the PM hears failures only (D-5 = a).
+- Steering, stall and ACK behaviour are prose contracts, not code (accepted risk R-a).
 
 ## Revisit when
 
