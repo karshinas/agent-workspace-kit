@@ -27,7 +27,7 @@ This non-interactive analysis applies the project floor. Broader numeric quality
 
 ## Unset thresholds
 
-Decided (GAP-03; D-1 kept the upstream stall timing): Lead steering ACK window 120 s (counted once the Lead is idle or done), 1 resend, stall probe at 300 s and PM `NEEDS_USER` stall notice at 600 s. They are instructions to the AI supervisor in `core/skills/ai-agent-supervisor/SKILL.md` (§2, §5) and `core/templates/supervisor.md`, not code constants; not measured against real Herdr latency. De-duplication is one PM notice per episode (ends on a progress signal), not a number.
+Decided (GAP-03; D-1 kept the upstream stall timing): Lead steering ACK window 120 s (counted once the Lead is idle or done), 1 resend, stall probe at 300 s and PM `NEEDS_USER` stall notice at 600 s. These values are instructions to the AI supervisor in `core/skills/ai-agent-supervisor/SKILL.md` (§2, §5) and `core/templates/supervisor.md`, not code constants, and have not been measured against real Herdr latency. Before calling the feature complete, centralize these values and document the chosen rationale. De-duplication is one PM notice per episode (ends on a progress signal), not a number.
 
 ## Exceptions
 

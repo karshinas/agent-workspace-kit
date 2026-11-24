@@ -11,6 +11,13 @@ While the PM handles human stakeholder alignment and the Tech Lead coordinates t
 
 ---
 
+## 0. First Action on a Brief
+
+1. Run `echo $HC_TERMINAL_ID` and `hc get <your sup-<alias> name> --json`. Confirm the address matches the `sup-<alias>` in the brief. If it does not, stop and report to the sender. Do not act as that supervisor.
+2. Forward any `NEEDS_USER` already waiting from the Lead to the PM before anything else. Do not hold it for review or for the user.
+
+---
+
 ## 1. Architecture & Topology
 
 ```
