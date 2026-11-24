@@ -82,6 +82,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "codebase-map" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "refresh hook installed"
     assert ">>> check-commands >>>" not in (proj / ".git" / "hooks" / "pre-commit").read_text(), "check hook is opt-in"
 
+    # role-skills.md: generated on setup from the core roles (no project roles.json yet)
+    rs = proj / "docs" / "role-skills.md"
+    rows = [l for l in rs.read_text().splitlines() if l.startswith("| ") and not l.startswith(("| Role", "|---"))]
+    assert len(rows) == 11, "one row per role"
+    tl = next(l for l in rows if l.startswith("| tech-lead |"))
+    assert tl.split("|")[4].strip() == ", ".join(f"`{n}`" for n in ("codebase-map", "context-engineering", "design-driven-development", "herdr-protocol", "migration-numbering", "planning-and-task-breakdown")), "tech-lead skills"
+    assert "`tech-lead`" not in tl.split("|")[4], "role name is not a skill"
+    assert "core/config/roles.json" in rs.read_text().splitlines()[0], "header names the roles source"
+
     # Test opt-in pre-commit checks flag
     run(proj, home, "--update", "--install-pre-commit-checks")
     assert ">>> check-commands >>>" in (proj / ".git" / "hooks" / "pre-commit").read_text(), "opt-in pre-commit checks installed"
@@ -702,6 +711,22 @@ with tempfile.TemporaryDirectory() as tmp:
     run(proj, home, "--update")
     assert skill.read_text() != "local edit", "--update refreshes kit skills"
     assert (proj / "AGENTS.md").read_text() == "project-owned", "--update never touches project files"
+
+    # role-skills.md is regenerated on --update; SKILL_INVENTORY.md hand edits survive
+    generated = rs.read_text()
+    rs.write_text("hand edit")
+    inv = proj / "docs" / "SKILL_INVENTORY.md"
+    inv.write_text("inventory edit")
+    run(proj, home, "--update")
+    assert rs.read_text() == generated, "--update regenerates role-skills.md"
+    assert inv.read_text() == "inventory edit", "--update keeps SKILL_INVENTORY.md"
+    proj_roles = proj / ".agents" / "roles.json"
+    pr = json.loads(proj_roles.read_text())
+    pr["roles"]["reviewer"]["chain"][0] = {"engine": "claude", "model": "opus"}
+    proj_roles.write_text(json.dumps(pr))
+    run(proj, home)
+    assert "| reviewer | claude | opus |" in rs.read_text(), "engine/model follow the project roles.json"
+    assert ".agents/roles.json" in rs.read_text().splitlines()[0], "header names the project roles file"
 
     # R-1: --update appends missing built-in roles/engines to an existing roles.json
     mig = tmp / "mig"
