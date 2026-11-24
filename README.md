@@ -89,6 +89,7 @@ The bootstrapper:
 5. Installs `.agents/roles.json` and `.agents/hooks.json` with an Antigravity lifecycle hook that automatically grants sandbox bypass for Herdr CLI (`hc`) commands.
 6. Creates `AGENTS.md` (Project facts, apps and Ownership pre-filled from the map), `CLAUDE.md` and `GEMINI.md`. Both of the last two import `AGENTS.md`.
 7. Creates `docs/SKILL_INVENTORY.md`.
+8. Writes `docs/role-skills.md` (which skills each role's template names, plus engine/model; regenerated on every run, including --update).
 
 Files the project owns are never overwritten. `--update` refreshes only kit skills and templates, also appends missing built-in roles and engines to `.agents/roles.json` without changing existing ones, and names retired skills you can delete.
 
