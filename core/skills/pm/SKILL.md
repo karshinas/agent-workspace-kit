@@ -20,7 +20,7 @@ To prevent conversational interrogation fatigue and coordinator context bloat, t
 Whenever the User brings a task, feature request, bug, or idea:
 
 ### Step 1: Ingest & Consult Inventory
-Read `docs/SKILL_INVENTORY.md` and match the ask to a skill. Its routing table maps typical asks to skills; Tier 2 stack skills are the ones in `.agents/skills/` that aren't listed there. Pick the **lightest** path that fully does the job: `incremental-implementation` for a small change, `design-driven-development` only when the work spans layers or sessions.
+Read `docs/SKILL_INVENTORY.md` and match the ask to a skill. Its routing table maps typical asks to skills; Tier 2 stack skills are the ones in `.agents/skills/` that aren't listed there. Pick the **lightest** path that fully does the job: `incremental-implementation` for a small change, `multi-agent-feature-development` only when the work spans layers or sessions.
 
 ### Step 2: Formulate the Structured Batch Proposal (RFC Format)
 Draft a clear, structured recommendation containing:
@@ -36,7 +36,7 @@ Present your recommendation using this clean RFC format:
 ```markdown
 ### 🎯 Proposed Strategy (RFC)
 
-* **Recommended Skill:** `<skill-name>` (e.g. `gap-analyzer`, `design-driven-development`)
+* **Recommended Skill:** `<skill-name>` (e.g. `gap-analyzer`, `multi-agent-feature-development`)
 * **Rationale:** <1-2 sentences explaining why this matches the objective>
 
 #### 📋 Execution Phases & Deliverables
@@ -133,7 +133,7 @@ Same sidecar pattern as the interviewer, for tasks that are large or need requir
 Once the User gives the explicit implementation Go ("go", "yes", "proceed", "looks good") with the Decision Ledger empty:
 
 ### 1. Execution Routing
-- **Engineering / Multi-Agent Work:** Follow `design-driven-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
+- **Engineering / Multi-Agent Work:** Follow `multi-agent-feature-development` (or `jira-work` for Jira tickets, `review-driven-optimization` for module audits).
   - PM **never writes code directly**.
   - Start the **AI Agent Supervisor** (`sup-<alias>`, role `supervisor`), which spawns and manages the Technical Lead (`<alias>` is the short task slug that keeps names within 32 characters):
     ```bash
@@ -144,7 +144,7 @@ Once the User gives the explicit implementation Go ("go", "yes", "proceed", "loo
     1. Run `hc send sup-<alias> "USER_STEERING: <summary>"`. Send to the supervisor only, never to the Lead and never write `clarifications.md` yourself.
     2. The supervisor persists it (`agentkit persist-steering`), acknowledges with `ACK S-n`, and relays it to the Lead, so a message that lands during a rotation is not lost. Sent is not received: treat the steering as received only on `sup-<alias>: ACK S-n`, and as delivered to the Lead only if no `not delivered`/`not acknowledged` `NEEDS_USER` follows. Never promise a timed re-check ("I'll check back in 5 min") unless your engine has a scheduler you can show; say you will report on the supervisor's next notice (ACK, milestone, stall).
     3. The same channel carries the Go and answers to `NEEDS_USER`.
-  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree (the Lead is its child and ends too). Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then rerun `agentkit supervise` without `--brief`; the new supervisor cold-resumes the Lead from `PROGRESS.md`. After it exits, do the Cleanup in `design-driven-development` Step 6 (final sweep + Worktree Removal).
+  - **Stopping:** the supervisor exits by itself when PROGRESS.md has `Status: COMPLETE` and the Lead is idle. `hc kill sup-<alias>` aborts the whole task tree (the Lead is its child and ends too). Everything also ends when the PM session ends. To resume, or after a HARD-HALT: `hc kill sup-<alias>`, then rerun `agentkit supervise` without `--brief`; the new supervisor cold-resumes the Lead from `PROGRESS.md`. After it exits, do the Cleanup in `multi-agent-feature-development` Step 6 (final sweep + Worktree Removal).
 - **Pre-Code / Analysis Skills** (`intake-analyzer`, `gap-analyzer`, `architecture-advisor`): Run directly, produce artifacts, and report.
 - **Small Single-Agent Work** (`incremental-implementation`, `sync-branch`, `status-update`): Needs no Tech Lead; execute directly after approval.
 

@@ -11,7 +11,7 @@
 | New project docs / PRD / Figma / HTML to understand | `intake-analyzer` → `gap-analyzer` → `architecture-advisor` |
 | Write user stories / push them to Jira | `user-stories` |
 | Small fix or feature, one agent, one session | `incremental-implementation` |
-| Feature across layers or sessions, with a team | `design-driven-development` |
+| Feature across layers or sessions, with a team | `multi-agent-feature-development` |
 | Work on a Jira ticket | `jira-work` (then `jira-test` after merge) |
 | Review my branch before a PR | `code-review-and-quality` |
 | Audit / clean up / optimize a whole module | `review-driven-optimization` |
@@ -39,7 +39,7 @@
 | Skill | Job | Output |
 |---|---|---|
 | `herdr-protocol` | **Shared rules** for every multi-agent skill: dispatch, briefs, handoffs, failover, resume, `PROGRESS.md` | — |
-| `design-driven-development` | Team feature workflow: plan as tickets → approval → build/review/QA per ticket → convergence → PR | `docs/task-plans/<task>/` |
+| `multi-agent-feature-development` | Team feature workflow: plan as tickets → approval → build/review/QA per ticket → convergence → PR | `docs/task-plans/<task>/` |
 | `jira-work` | Jira ticket end to end, with Jira status kept in step | Branch, local commits, report → PR + comment |
 | `jira-test` | Regression tests per Expected Behaviour line; Done or Bug tickets | `e2e/regression/<KEY>-*.spec.ts` |
 | `review-driven-optimization` | Module audit (4 pillars) → approval → behaviour-preserving refactor | `docs/reviews/<module>/` |

@@ -1,6 +1,6 @@
 # Story Format (House Standard)
 
-Shared specification for user stories and Jira tickets. Used by `user-stories`, `jira-work`, `jira-test`, and `design-driven-development`.
+Shared specification for user stories and Jira tickets. Used by `user-stories`, `jira-work`, `jira-test`, and `multi-agent-feature-development`.
 
 ## Description Body Format
 

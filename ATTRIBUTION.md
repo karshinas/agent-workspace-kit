@@ -49,7 +49,7 @@ The following systems and workflows are original creations built specifically fo
 1. **Herdr Multi-Agent Orchestration & Protocol (`Tier 1`)**:
    - Terminal-based multi-agent coordination (`pm`, `tech-lead`, `developer`, `reviewer`, `qa`, `git-sync`, `ticket-analyst`).
    - Cross-engine quota failover system (Claude Code ↔ Google Antigravity ↔ OpenAI Codex).
-   - `herdr-protocol`, `design-driven-development`, `jira-work`, `jira-test`, `verify-ui`.
+   - `herdr-protocol`, `multi-agent-feature-development`, `jira-work`, `jira-test`, `verify-ui`.
 
 2. **SDLC Pre-Code Analysis Pipeline (`Tier 0`)**:
    - `intake-analyzer` (visual HTML overview from PRDs/Figma/HTML).

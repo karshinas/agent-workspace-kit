@@ -15,7 +15,7 @@ Install it into any repository to give coding agents senior-level discipline, a 
 │ intake-analyzer · gap-analyzer · architecture-advisor · user-stories   │
 ├────────────────────────────────────────────────────────────────────────┤
 │ TIER 1: Orchestration & lifecycle (Herdr)                              │
-│ pm · design-driven-development · jira-work · review · herdr-protocol   │
+│ pm · multi-agent-feature-development · jira-work · review · herdr-protocol   │
 ├────────────────────────────────────────────────────────────────────────┤
 │ TIER 2: Project stack skills (written per project by agent-architect)  │
 │ <app>-rules · <app>-new-module (from the codebase map)                 │

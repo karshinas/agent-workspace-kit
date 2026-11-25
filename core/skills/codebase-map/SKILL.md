@@ -55,7 +55,7 @@ What it covers: every git repo up to 3 levels deep (tracked and untracked but no
 
 - `pre-commit` regenerates the map and stages it, so it lands in the same commit as the code. This only happens when the map lives in that repo; sub-repos just refresh their local copy.
 - `post-merge` / `post-checkout` regenerate it after pulls and branch switches.
-- When the shape changes (new app, module, route group or migration folder), the change is appended to **Needs review**. A changed convention label does too (app `x`: convention `tests.suffix` changed `.spec` → `.test` …; repo lines say to update the `<app>-rules` of its apps). Example files, commit types and lint paths never trigger it. The owner of the Tier 2 skills (`agent-architect --refresh`, or the convergence step of `design-driven-development`) updates the affected `<app>-rules` / `<app>-new-module` skills, then runs `MAP --ack`.
+- When the shape changes (new app, module, route group or migration folder), the change is appended to **Needs review**. A changed convention label does too (app `x`: convention `tests.suffix` changed `.spec` → `.test` …; repo lines say to update the `<app>-rules` of its apps). Example files, commit types and lint paths never trigger it. The owner of the Tier 2 skills (`agent-architect --refresh`, or the convergence step of `multi-agent-feature-development`) updates the affected `<app>-rules` / `<app>-new-module` skills, then runs `MAP --ack`.
 - Commit facts come from `HEAD`, so `--check` can go stale right after a commit that changes the style or types, until the next `MAP`.
 - If a repo uses `core.hooksPath` (e.g. husky), `--install-hooks` doesn't touch it. It prints the line to add to your hook files instead.
 

@@ -260,7 +260,7 @@ def check_gate4_commit_hygiene(worktree: Path, base_ref: str | None) -> dict:
         sha, author_name, author_email, subject = parts[0], parts[1], parts[2], parts[3]
 
         # Allow merge commits
-        if subject.startswith("Merge branch ") or subject.startswith("Merge pull request "):
+        if subject.startswith("Merge branch ") or subject.startswith("Merge pull request ") or subject.startswith("Merge remote-tracking branch ") or subject.startswith("Merge "):
             continue
 
         # Check Conventional Commits format

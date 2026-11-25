@@ -24,6 +24,7 @@ CORE_REFS = KIT_ROOT / "core" / "references"
 CORE_TEMPLATES = KIT_ROOT / "core" / "templates"
 
 RETIRED_SKILLS = {
+    "design-driven-development",
     "module-code-review",
     "daily-standup",
     "jira-ticket",

@@ -1,6 +1,6 @@
 # Progress Board Standard (`PROGRESS.md`)
 
-The live state board for multi-step tasks and workflows (`design-driven-development`, `jira-work`, `review-driven-optimization`).
+The live state board for multi-step tasks and workflows (`multi-agent-feature-development`, `jira-work`, `review-driven-optimization`).
 
 ## File Location
 `docs/task-plans/<task-or-ticket>/PROGRESS.md`

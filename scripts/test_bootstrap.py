@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory() as tmp:
     rows = [l for l in rs.read_text().splitlines() if l.startswith("| ") and not l.startswith(("| Role", "|---"))]
     assert len(rows) == 11, "one row per role"
     tl = next(l for l in rows if l.startswith("| tech-lead |"))
-    assert tl.split("|")[4].strip() == ", ".join(f"`{n}`" for n in ("codebase-map", "context-engineering", "design-driven-development", "herdr-protocol", "migration-numbering", "planning-and-task-breakdown")), "tech-lead skills"
+    assert tl.split("|")[4].strip() == ", ".join(f"`{n}`" for n in ("codebase-map", "context-engineering", "herdr-protocol", "migration-numbering", "multi-agent-feature-development", "planning-and-task-breakdown")), "tech-lead skills"
     assert "`tech-lead`" not in tl.split("|")[4], "role name is not a skill"
     assert "core/config/roles.json" in rs.read_text().splitlines()[0], "header names the roles source"
 

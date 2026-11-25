@@ -1,6 +1,6 @@
 ---
 name: herdr-protocol
-description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Use when dispatching, supervising or resuming Herdr workers (design-driven-development, jira-work, jira-test, review-driven-optimization).
+description: The shared rules every multi-agent skill follows under Herdr (hc) — how to dispatch workers, what every brief must contain, the handoff file format, waiting and verifying, engine failover from roles.json, and the stateless resume handshake. Use when dispatching, supervising or resuming Herdr workers (multi-agent-feature-development, jira-work, jira-test, review-driven-optimization).
 ---
 
 # Herdr Protocol

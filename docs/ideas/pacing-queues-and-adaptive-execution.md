@@ -89,7 +89,7 @@ The user selects their preferred speed when approving the upfront proposal:
 - **`core/skills/herdr-protocol/SKILL.md`**:
   - Enforce `MAX_CONCURRENT_WORKERS = 1` per task.
   - Document the Phase-Boundary Checkpoint rule.
-- **`core/skills/design-driven-development/SKILL.md`**:
+- **`core/skills/multi-agent-feature-development/SKILL.md`**:
   - Add the Adaptive Pacing options (`--phased`, `--stepped`, `--turbo`) to the Upfront "Go" Gate.
   - Specify the `hold` / `pause` command handling in the ticket loop.
 - **`core/templates/pm.md` & `core/templates/tech-lead.md`**:

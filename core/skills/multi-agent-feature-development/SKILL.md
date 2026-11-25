@@ -1,9 +1,9 @@
 ---
-name: design-driven-development
+name: multi-agent-feature-development
 description: The multi-agent feature workflow. User ↔ PM ↔ Tech Lead ↔ Herdr workers (git-sync, developer, reviewer, qa). Understand → explore → plan as numbered tickets grouped into phases → HARD STOP for approval ("go" gate) → autonomous execution across phase tickets with lead context rotation at boundaries → full-stack convergence → user sign-off → commit, sync, PR. Resumable by any engine from disk. Use for any non-trivial feature or fix that spans files/layers or more than one session. For a small single-agent change use `incremental-implementation`; for a Jira ticket use `jira-work`.
 ---
 
-# Design-Driven Development
+# Multi-Agent Feature Development
 
 Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are defined there. Project values (base branch, check commands, apps, design reference) come from `AGENTS.md` → **Project facts**. Shared progress board structure lives in [progress-board.md](../../references/progress-board.md).
 
@@ -21,12 +21,12 @@ Load `herdr-protocol` first: dispatch, briefs, handoffs, failover and resume are
 ## Step 0 · Start
 
 > ⛔ **MANDATORY TOP-LEVEL DISPATCH GATE (NO LOCAL EXECUTION IN THIS SESSION)**
-> If you are the interactive session receiving `/design-driven-development`:
+> If you are the interactive session receiving `/multi-agent-feature-development`:
 > - **YOUR ROLE IS PM ONLY.**
 > - **STRICTLY FORBIDDEN**: You MUST NOT perform codebase exploration, write `01-understanding.md`, `02-existing-flow.md`, or `03-implementation-plan.md`, or write/edit code in this session. Never collapse into single-agent execution.
 > - **MANDATORY FIRST ACTION**: Immediately start the AI Agent Supervisor (`sup-<alias>`, role `supervisor`); it spawns the Tech Lead as its child:
 >   ```bash
->   agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "Lead task <task> under /design-driven-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow and 03-implementation-plan in docs/task-plans/<task>/, then send NEEDS_USER: plan ready for Go."
+>   agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief "Lead task <task> under /multi-agent-feature-development. Explore codebase, draft 00-snapshot, 01-understanding, 02-existing-flow and 03-implementation-plan in docs/task-plans/<task>/, then send NEEDS_USER: plan ready for Go."
 >   ```
 > - **MANDATORY SUPERVISION**: The PM starts the AI Agent Supervisor `sup-<alias>` (`agentkit supervise`, an AI CLI agent terminal, not a script), which spawns `lead-<alias>`. The PM never runs a blocking watch: it answers status questions from `PROGRESS.md` and `supervisor.log`, and receives only: `ACK S-n`, ticket/phase milestone notices, `NEEDS_USER`, `HARD-HALT` and one `COMPLETE` line on exit (routine chatter stays in `supervisor.log`). Present the upfront "Go" gate to the user when the Lead's plan arrives as `NEEDS_USER`.
 
@@ -158,4 +158,3 @@ Before proceeding through phases or declaring completion, confirm:
 - [ ] Workers were dispatched via Herdr CLI with active supervision; no silent in-session substitution occurred on `hc` failures
 - [ ] Every ticket's check commands were executed and passed before marking `DONE`
 - [ ] Git commits were made locally; no push or PR was initiated without Step 6 explicit user sign-off
-

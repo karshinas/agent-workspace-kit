@@ -14,8 +14,8 @@ There is no usage telemetry in this repository, so token/cost claims and provide
 
 ## A. Architecture overview and execution flow
 
-1. A user invokes a project skill or asks for work in an interactive engine. Skills/templates define PM → Tech Lead → worker boundaries (`core/skills/design-driven-development/SKILL.md:10-20`, `core/templates/pm.md:6-12`).
-2. PM proposes scope and receives approval; for multi-agent engineering, the Tech Lead dispatches named roles with `hc run` (design-driven-development `:21-35`; Herdr protocol `:10-26`).
+1. A user invokes a project skill or asks for work in an interactive engine. Skills/templates define PM → Tech Lead → worker boundaries (`core/skills/multi-agent-feature-development/SKILL.md:10-20`, `core/templates/pm.md:6-12`).
+2. PM proposes scope and receives approval; for multi-agent engineering, the Tech Lead dispatches named roles with `hc run` (multi-agent-feature-development `:21-35`; Herdr protocol `:10-26`).
 3. Herdr resolves a role template installed under `~/.config/herdr-core/templates`. `scripts/bootstrap.py:234-260,495-516` selects the first configured engine whose binary is on PATH and writes that engine/model/effort command into the template. The repository does not contain a runtime router receiving every model call.
 4. Workers read briefs and shared repository files. Durable state is prescribed in `docs/task-plans/<task>/`—plans, `PROGRESS.md`, handoffs, and review/QA reports (`core/skills/herdr-protocol/SKILL.md:28-56,99-131`). User messages between agents use Herdr terminal messaging (`herdr-protocol:58-78`).
 5. The lead reviews outputs/diffs, records progress, and decides whether to run reviewer/QA roles. Scripts `watch_worker.py`, `rotate_worker.py`, and `failover.py` support this operator-driven process.
@@ -83,7 +83,7 @@ No token, latency, invocation, subscription, or success telemetry was found in t
 
 Likely cost drivers from workflow design (qualitative, not measured):
 
-- Independent analyst + lead exploration can re-read the same ticket, docs, and code (`jira-work:37-40`; design-driven-development `:37-46`).
+- Independent analyst + lead exploration can re-read the same ticket, docs, and code (`jira-work:37-40`; multi-agent-feature-development `:37-46`).
 - A developer, reviewer, QA, and lead can each read the full diff and context. Jira workflow invokes reviewer per plan step and QA after build (`jira-work:70-78`).
 - Repeated review/QA cycles after amendments can duplicate broad passes when targeted checks would suffice.
 - Long-lived coordinator contexts and repeated resume/context injection may be expensive; `PROGRESS.md` and handoffs mitigate context reconstruction, but no token-aware trimming is enforced.

@@ -7,7 +7,7 @@ Which kit skills each role's Herdr template names, and the engine/model it prefe
 |---|---|---|---|
 | pm | claude | sonnet | `pm` |
 | supervisor | claude | haiku | `herdr-protocol` |
-| tech-lead | claude | opus | `codebase-map`, `context-engineering`, `design-driven-development`, `herdr-protocol`, `migration-numbering`, `planning-and-task-breakdown` |
+| tech-lead | claude | opus | `codebase-map`, `context-engineering`, `herdr-protocol`, `migration-numbering`, `multi-agent-feature-development`, `planning-and-task-breakdown` |
 | developer | claude | sonnet | `herdr-protocol`, `incremental-implementation`, `test-driven-development` |
 | git-sync | agy | gemini-3.8-flash | `migration-numbering`, `sync-branch` |
 | reviewer | codex | gpt-5.6-terra | `code-review-and-quality`, `code-simplification`, `herdr-protocol`, `review-driven-optimization` |

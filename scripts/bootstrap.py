@@ -40,8 +40,9 @@ CORE_REFERENCES = KIT_ROOT / "core" / "references"
 HERDR_TEMPLATES_DIR = Path.home() / ".config" / "herdr-core" / "templates"
 # Skills the kit used to ship; cleaned on --update so projects don't keep obsolete copies.
 RETIRED_SKILLS = {
-    "plan-first-development": "design-driven-development",
-    "ticket-driven-development": "design-driven-development",
+    "design-driven-development": "multi-agent-feature-development",
+    "plan-first-development": "multi-agent-feature-development",
+    "ticket-driven-development": "multi-agent-feature-development",
     "module-code-review": "review-driven-optimization",
     "daily-standup": "status-update",
     "jira-ticket": "user-stories",
@@ -613,7 +614,7 @@ def update_governance_rules(target: Path) -> None:
                 updated_sec3 = (
                     "## 3. Multi-agent work (Herdr)\n\n"
                     "When `hc` is on `PATH`, follow the `herdr-protocol` skill. The rules that never bend:\n\n"
-                    "> **Mandatory top-level dispatch gate (PM session never executes):** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the AI Agent Supervisor via `agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief \"...\"` (it spawns and supervises `lead-<alias>`; the PM never runs a blocking watch).\n"
+                    "> **Mandatory top-level dispatch gate (PM session never executes):** When `/multi-agent-feature-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. It is FORBIDDEN from performing codebase exploration, writing task plans (`01-understanding.md`, `03-implementation-plan.md`), or modifying code. Its mandatory first action is to spawn the AI Agent Supervisor via `agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief \"...\"` (it spawns and supervises `lead-<alias>`; the PM never runs a blocking watch).\n"
                     "> **Task-scoped terminal naming & zero cross-task interference:** Name every worker `<role>-<task>[-<ticket>]` (e.g. `lead-<task>`, `dev-<task>-T01`, `rev-<task>-T01`, `qa-<task>-T01`, `interview-<task>`) with `--label task=<task>`. Sessions and agents are STRICTLY FORBIDDEN from reading, sending input to, modifying, or killing terminals belonging to another task.\n"
                     "> **Working Tree Isolation (`.worktrees/`):** When concurrent tasks run, provision an isolated Git Worktree (`git worktree add .worktrees/<task> -b feature/<task> origin/<base>`) and set `--cwd <repo>/.worktrees/<task>` for all task workers so parallel sessions never collide on branch checkouts or uncommitted files. Clean up via `git worktree remove .worktrees/<task>` upon merge.\n"
                     "> **Targeted Staging (Never blanket `git add .`):** Never run blanket `git add .`, `git add -A`, or `git commit -a`. Only stage the specific files within the ticket's scope (`git add <file1> <file2>`).\n"
@@ -638,8 +639,8 @@ def update_governance_rules(target: Path) -> None:
             if "Top-level dispatch mandate & task-scoped naming" not in content and "## Antigravity (AGY) notes" in content:
                 updated_notes = (
                     "## Antigravity (AGY) notes\n\n"
-                    "- **Top-level dispatch mandate & task-scoped naming:** When `/design-driven-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. You are FORBIDDEN from performing codebase exploration, writing `01-understanding.md` / `03-implementation-plan.md`, or modifying code. Your mandatory first action is to spawn the AI Agent Supervisor via `agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief \"...\"` (it spawns and supervises `lead-<alias>`; the PM never runs a blocking watch).\n"
-                    "- **Absolute ban on Lead direct implementation:** When acting as Coordinator, Tech Lead, or running any multi-agent workflow (`design-driven-development`, `jira-work`), you are **STRICTLY FORBIDDEN** from editing, creating, or deleting codebase files directly. You are the Lead, NOT the developer. Every ticket MUST be dispatched to a Herdr worker terminal with task-scoped naming (`hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer \"...\"`, `rev-<task>-Txx` for reviewers, `qa-<task>-Txx` for QA). Direct code editing by the Lead is an immediate protocol violation. Zero cross-task interference: never touch terminals belonging to other tasks.\n"
+                    "- **Top-level dispatch mandate & task-scoped naming:** When `/multi-agent-feature-development`, `/pm`, or `/jira-work` is invoked in an interactive session, that session acts strictly as **PM**. You are FORBIDDEN from performing codebase exploration, writing `01-understanding.md` / `03-implementation-plan.md`, or modifying code. Your mandatory first action is to spawn the AI Agent Supervisor via `agentkit supervise <task> --lead lead-<alias> --pm $HC_TERMINAL_ID --brief \"...\"` (it spawns and supervises `lead-<alias>`; the PM never runs a blocking watch).\n"
+                    "- **Absolute ban on Lead direct implementation:** When acting as Coordinator, Tech Lead, or running any multi-agent workflow (`multi-agent-feature-development`, `jira-work`), you are **STRICTLY FORBIDDEN** from editing, creating, or deleting codebase files directly. You are the Lead, NOT the developer. Every ticket MUST be dispatched to a Herdr worker terminal with task-scoped naming (`hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer \"...\"`, `rev-<task>-Txx` for reviewers, `qa-<task>-Txx` for QA). Direct code editing by the Lead is an immediate protocol violation. Zero cross-task interference: never touch terminals belonging to other tasks.\n"
                 )
                 pattern = re.compile(r"## Antigravity \(AGY\) notes\n\n- \*\*Top-level dispatch.*?(?=- \*\*Never call `invoke_subagent`|\Z)", re.DOTALL)
                 new_content = pattern.sub(updated_notes, content)
