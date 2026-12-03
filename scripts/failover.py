@@ -92,6 +92,8 @@ def build_command(engine_name: str, model: str | None, effort: str | None, engin
     if effort and cfg.get("effort_flag"):
         flag = cfg["effort_flag"]
         cmd.extend(shlex.split(flag.replace("{effort}", effort)) if "{effort}" in flag else [flag, effort])
+    if cfg.get("prompt_flag"):  # agy reads its prompt only via -i, not a bare argument
+        cmd.append(cfg["prompt_flag"])
     return cmd
 
 

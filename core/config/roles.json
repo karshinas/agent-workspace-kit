@@ -10,7 +10,8 @@
       "bin": "agy",
       "base_flags": ["--dangerously-skip-permissions"],
       "model_flag": "--model",
-      "effort_flag": "--effort"
+      "effort_flag": "--effort",
+      "prompt_flag": "-i"
     },
     "codex": {
       "bin": "codex",

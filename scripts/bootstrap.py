@@ -269,6 +269,8 @@ def template_command(role: str, roles: dict, installed: set[str]) -> str | None:
     if effort and engine.get("effort_flag"):
         flag = engine["effort_flag"]
         command.extend(shlex.split(flag.replace("{effort}", effort)) if "{effort}" in flag else [flag, effort])
+    if engine.get("prompt_flag"):  # agy reads its prompt only via -i, not a bare argument
+        command.append(engine["prompt_flag"])
     return shlex.join(command)
 
 
