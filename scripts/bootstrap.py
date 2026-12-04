@@ -61,7 +61,7 @@ SKIP_GROUPS = {
 MAPPER = Path(".agents/skills/codebase-map/scripts/map_workspace.py")
 
 KNOWN_MODELS = {
-    "agy": ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-pro"],
+    "agy": ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-pro"],
     "codex": ["gpt-5.6-terra", "gpt-6-luna", "gpt-5.6-luna"],
     "claude": ["sonnet", "opus", "haiku", "claude-3-7-sonnet", "claude-3-5-sonnet"],
 }
@@ -81,17 +81,17 @@ DEFAULT_ROLE_MODELS = {
         "architect": "opus",
     },
     "agy": {
-        "pm": "gemini-3.8-flash",
-        "tech-lead": "gemini-3.8-flash",
-        "developer": "gemini-3.8-flash",
-        "git-sync": "gemini-3.8-flash",
-        "reviewer": "gemini-3.8-flash",
-        "qa": "gemini-3.8-flash",
-        "ticket-analyst": "gemini-3.8-flash",
-        "interviewer": "gemini-3.8-flash",
-        "supervisor": "gemini-3.8-flash",
-        "ba": "gemini-3.8-flash",
-        "architect": "gemini-3.8-flash",
+        "pm": "gemini-4-hydrogen",
+        "tech-lead": "gemini-4-hydrogen",
+        "developer": "gemini-4-hydrogen",
+        "git-sync": "gemini-4-hydrogen",
+        "reviewer": "gemini-4-hydrogen",
+        "qa": "gemini-4-hydrogen",
+        "ticket-analyst": "gemini-4-hydrogen",
+        "interviewer": "gemini-4-hydrogen",
+        "supervisor": "gemini-4-hydrogen",
+        "ba": "gemini-4-hydrogen",
+        "architect": "gemini-4-hydrogen",
     },
     "codex": {
         "pm": "gpt-5.6-terra",
@@ -423,7 +423,7 @@ def configure_roles(roles: dict, input_fn=input, print_fn=print, preset: str | N
 
     print_fn("\nEngine & Model Configuration Profile:")
     print_fn("  1. All Claude         (Anthropic stack: opus/sonnet/haiku · AGY+Codex failovers)")
-    print_fn("  2. All AGY            (Google stack: gemini-3.8-flash · Claude+Codex failovers)")
+    print_fn("  2. All AGY            (Google stack: gemini-4-hydrogen · Claude+Codex failovers)")
     print_fn("  3. All Codex          (OpenAI stack: gpt-5.6-terra/gpt-6-luna · Claude+AGY failovers)")
     print_fn("  4. Balanced 3-Way Mix (Claude Lead/Dev, Codex Reviewer, AGY QA/Git-Sync)")
     print_fn("  5. Two-Engine Mix     (Claude+AGY, AGY+Codex, or Claude+Codex)")

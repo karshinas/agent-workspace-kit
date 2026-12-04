@@ -9,9 +9,9 @@ Which kit skills each role's Herdr template names, and the engine/model it prefe
 | supervisor | claude | haiku | `herdr-protocol` |
 | tech-lead | claude | opus | `codebase-map`, `context-engineering`, `herdr-protocol`, `migration-numbering`, `multi-agent-feature-development`, `planning-and-task-breakdown` |
 | developer | claude | sonnet | `herdr-protocol`, `incremental-implementation`, `test-driven-development` |
-| git-sync | agy | gemini-3.8-flash | `migration-numbering`, `sync-branch` |
+| git-sync | agy | gemini-4-hydrogen | `migration-numbering`, `sync-branch` |
 | reviewer | codex | gpt-5.6-terra | `code-review-and-quality`, `code-simplification`, `herdr-protocol`, `review-driven-optimization` |
-| qa | agy | gemini-3.8-flash | `accessibility-engineering`, `browser-testing-with-devtools`, `herdr-protocol`, `verify-ui` |
+| qa | agy | gemini-4-hydrogen | `accessibility-engineering`, `browser-testing-with-devtools`, `herdr-protocol`, `verify-ui` |
 | ticket-analyst | claude | haiku | `figma-setup` |
 | interviewer | claude | haiku | `interview-me` |
 | ba | claude | sonnet | `constraint-driven-development`, `gap-analyzer`, `intake-analyzer`, `user-stories` |
