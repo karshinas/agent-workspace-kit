@@ -136,7 +136,7 @@ Run `agentkit check-quality <task>` (`scripts/check_quality.py`, exit 0 = all pa
 
 ## 3b. Start-up: Lead missing → cold resume
 
-On start, check `hc get <lead> --json`. If the Lead is not live (for example after `hc kill sup-<alias>` and a restart of `agentkit supervise` without `--brief`), spawn it with a cold-resume brief (same wording as `rotate_worker.resume_brief`: resume from `PROGRESS.md`, inspect `git diff`, report to the parent, honour the Gate line), parented to your own address, and log `RESTART <lead>` to `supervisor.log`. A second failure is a `HARD-HALT`.
+On start, check `hc get <lead> --json`. If the Lead is not live (for example after `hc kill sup-<alias>` and a restart of `agentkit supervise` without `--brief`), spawn it with a cold-resume brief (use the role's engine, model and effort from `.agents/roles.json`, as `agentkit rotate` does; same wording as `rotate_worker.resume_brief`: resume from `PROGRESS.md`, inspect `git diff`, report to the parent, honour the Gate line), parented to your own address, and log `RESTART <lead>` to `supervisor.log`. A second failure is a `HARD-HALT`.
 
 ---
 
@@ -168,6 +168,7 @@ Spawn the fresh replacement Lead terminal in Herdr:
 ```bash
 hc run --bg --name <lead> --label task=<task> --label role=tech-lead --cwd <worktree> tech-lead "<resume-brief>"
 ```
+Prefer `agentkit rotate <lead>`: it spawns with the role's engine, model and effort from `.agents/roles.json` instead of a bare `claude`.
 
 ### Step 5: Structure the Stateless Resume Brief
 The resume brief must instruct the replacement Lead to perform the Stateless Resume Handshake (`herdr-protocol` §6):
@@ -186,6 +187,7 @@ The Supervisor actively monitors worker health and unblocks execution loops.
 - Never run blind silent wait commands.
 - Supervise the Lead using automated monitoring (`agentkit watch <lead>`) or periodic screen sampling (`hc read --lines 25 <lead>`).
 - Stream high-level milestone progress to the PM.
+- After any spawn, steering relay or probe, STAY inside `agentkit watch <lead>`. Never end your turn while `PROGRESS.md` has a ticket that is not `DONE`/`SKIPPED`.
 
 ### Auto-Bypassing Interactive Prompts
 CLI tools frequently pause for interactive user confirmation (e.g., npm trust prompts, confirmation questions, or feedback dialogs). When detected:
@@ -211,6 +213,8 @@ When an engine exhausts tokens, encounters rate limits, or hits a provider quota
   1. Capture current screen: `hc read --lines 30 <lead>`.
   2. Check status of child workers: `hc ls --all --label task=<task>`.
   3. Send probe ping: `hc send <lead> "STATUS_CHECK: supervisor heartbeat"`.
+- If the Lead's `status.state` is `done`/idle while tickets are open, send `STATUS_CHECK` immediately; an idle claude session has no timer, so do not wait for 300 s.
+- Keep the 300 s / 600 s escalation for a Lead that stays silent after the probe.
 - If inactivity reaches 10 minutes (600 seconds) without response:
   - Notify PM immediately with diagnostic context:
     ```bash

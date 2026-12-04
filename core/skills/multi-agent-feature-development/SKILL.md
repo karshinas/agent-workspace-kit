@@ -99,6 +99,8 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
 4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push. Then run the Worker Teardown (`herdr-protocol` §4).
 5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, sends `NEEDS_USER:` to its parent (forwarded to the PM), PM asks user. Never adjust scope silently.
 
+**Waiting for workers:** use `agentkit watch <worker>` or `hc read`, NEVER `hc wait` (blocked by permissions). Never end your turn while a worker you dispatched is running. When it finishes, verify its handoff and diff and proceed to the next step in the same turn.
+
 ### Lead Context Rotation at Boundaries:
 To prevent context degradation (follow `context-engineering`), checkpoint at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8: tick PROGRESS.md, flush the run log, commit, send `ROTATE: <reason>` to your parent, end your turn. The supervisor runs `agentkit check-quality <task>` and rotates you only when it passes and you and your workers are idle; never run `agentkit rotate` yourself.
 The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handshake with hard-halt safety.
