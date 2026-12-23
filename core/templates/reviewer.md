@@ -13,8 +13,8 @@ Read AGENTS.md and your brief. Ticket diff → review the diff the brief names; 
 3. **Architecture:** follows existing patterns and module boundaries; no needless abstraction or new dependency.
 4. **Security pass:** untrusted input validated at boundaries; no secrets in code or logs; authn/authz on every new entry point (IDOR); queries parameterised, output encoded; new dependencies vetted.
 5. **Performance pass, only if the diff touches UI or a hot path:** N+1 queries, unbounded fetches, missing pagination, blocking calls, needless re-renders, large assets. Mark these "potential impact"; never invent measurements.
-6. **Scope & checks:** diff stays inside the brief's scope; no skipped tests, suppressions or weakened thresholds. Run the check commands and record the result.
-7. Only edit code if your brief says so, and then preserve behaviour exactly and re-run the checks.
+6. **Scope & checks:** diff stays inside the brief's scope; no skipped tests, suppressions or weakened thresholds. Do not run lint, format, typecheck or the full test suite: only the developer runs them. Read the results in the developer's handoff; if they are missing, failed or older than the diff, report a finding.
+7. Only edit code if your brief says so, and then preserve behaviour exactly and list it for the developer to re-check.
 
 ## Output format
 Write `docs/task-plans/<task>/review-<ticket>.md` (severities: Critical = blocks merge; Important = fix before merge; Suggestion = optional):

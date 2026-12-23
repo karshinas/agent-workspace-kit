@@ -47,7 +47,7 @@ Load `herdr-protocol`.
 
 ### Phase 2 · Refactor (approved steps only)
 1. Re-dispatch slice workers with only their approved steps. Behaviour preserved (`incremental-implementation`). Tests first where coverage is missing (`test-driven-development`).
-2. After each slice: Tech Lead reads diff, runs project check commands, commits locally (`refactor(<scope>): <what>`).
+2. After each slice: Tech Lead reads diff and the developer's check output, commits locally (`refactor(<scope>): <what>`).
 3. **Gate:** all checks green, no broken API contracts, approved steps verified.
 4. **Report:** lines removed, nesting depth before → after, findings fixed/deferred, check results. Follow `git-workflow-and-versioning` for PR.
 

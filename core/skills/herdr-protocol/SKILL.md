@@ -30,7 +30,7 @@ Codex's project `PreToolUse` hook adds `--parent "$HC_TERMINAL_ID"` to Bash `hc 
 
 ## 2. The brief (mandatory, all seven)
 
-Workers have no access to your conversation. Every brief states:
+Workers have no access to your conversation. Point a worker only at files inside the project (copy outside files into the task folder): reading outside it stops some engines at a permission prompt. Every brief states:
 
 1. **Workspace:** `docs/task-plans/<task>/` and which files in it to read.
 2. **Task:** the exact checklist (paste the ticket's "What to do").
@@ -58,9 +58,9 @@ Also tell it: *print `DONE: <sub-task>` after each sub-task, and report with `hc
 
 No handoff file = the work counts as **partial**.
 
-## 4. Active supervision, wait, verify (Never blind wait)
+## 4. Wait by ending your turn, then verify (never poll)
 
-**Never run a blind `hc wait <name>`**: A blind `hc wait` freezes the coordinator and hides the worker's terminal, leaving both the supervisor and human user in the dark. Always supervise actively:
+**Never run `hc wait <name>`, and a Lead never polls**: a coordinator busy waiting cannot receive messages. After dispatch, end your turn; the worker's `hc send` report wakes you. The tools below are for a single look, and `agentkit watch` is for the supervisor only:
 
 ```bash
 # Automated live progress watch, prompt detection & failover alerting:
@@ -79,6 +79,7 @@ hc send <name> "<answer>"  # steer or answer a worker's question
 - A `partial`/`blocked` handoff is never evidence for the next step. Keep it; don't discard partial work.
 - If one worker is blocked, independent workers continue.
 - Never claim a check, test or screenshot ran unless the tool actually ran it.
+- **Only the developer runs the check commands** (lint, format, typecheck, test suite). Lead, reviewer and QA cite the developer's recorded output and send a missing or stale result back to a developer; a brief never asks them to re-run it.
 
 ### Worker Teardown
 
@@ -193,6 +194,6 @@ Before declaring worker coordination or handoff complete, confirm:
 - [ ] If any `hc` dispatch failed or Herdr was offline, execution stopped and alerted the user instead of silently substituting roles
 - [ ] Implementation work only began after explicit upfront user approval ("go")
 - [ ] Every check reported as passed was actually executed with command output recorded in the handoff
-- [ ] Active supervision (`agentkit watch`) was used instead of blind `hc wait`
+- [ ] The Lead ended its turn after dispatch instead of polling or `hc wait`
 
 

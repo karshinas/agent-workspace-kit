@@ -18,6 +18,16 @@
       "base_flags": ["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"],
       "model_flag": "-m",
       "effort_flag": "-c model_reasoning_effort={effort}"
+    },
+    "opencode": {
+      "bin": "opencode",
+      "base_flags": ["--auto"],
+      "model_flag": "--model",
+      "prompt_flag": "--prompt",
+      "opt_in": true,
+      "env": {
+        "OPENCODE_PERMISSION": "{\"external_directory\":\"allow\",\"bash\":{\"*\":\"allow\",\"git push*\":\"deny\",\"git reset --hard*\":\"deny\",\"git clean*\":\"deny\",\"git branch -D*\":\"deny\"}}"
+      }
     }
   },
   "roles": {

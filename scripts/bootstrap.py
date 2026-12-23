@@ -271,6 +271,8 @@ def template_command(role: str, roles: dict, installed: set[str]) -> str | None:
         command.extend(shlex.split(flag.replace("{effort}", effort)) if "{effort}" in flag else [flag, effort])
     if engine.get("prompt_flag"):  # agy reads its prompt only via -i, not a bare argument
         command.append(engine["prompt_flag"])
+    if engine.get("env"):  # e.g. deny rules that keep an auto-approving engine safe
+        command = ["env", *(f"{k}={v}" for k, v in engine["env"].items()), *command]
     return shlex.join(command)
 
 
@@ -308,7 +310,8 @@ def build_fallback_chain(role: str, engine_order: list[str], custom_models: dict
 
 def apply_profile(roles: dict, profile_name: str) -> dict:
     """Apply a preset engine configuration across roles, ensuring complete fallback chains."""
-    engine_names = list(roles.get("engines", {}).keys()) or ["claude", "agy", "codex"]
+    # opt_in engines have no default models: presets leave them out, you add them to a chain yourself
+    engine_names = [n for n, c in roles.get("engines", {}).items() if not c.get("opt_in")] or ["claude", "agy", "codex"]
     profile = profile_name.lower().replace("_", "-")
 
     if profile in ("all-claude", "claude"):

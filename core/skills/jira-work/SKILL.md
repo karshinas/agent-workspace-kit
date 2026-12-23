@@ -75,7 +75,7 @@ Show kind + plan + model; ask "OK to start?" Then: create the branch from the la
 
 ## Step 7 · QA
 
-Spawn `qa` (`qa-<KEY>`): verify against Expected Behaviour lines in `brief.md`, run check commands plus regression suite, and verify UI using `verify-ui` → `qa-report.md`. Defects → Step 6 loop → re-test. Never report green without QA's run.
+Spawn `qa` (`qa-<KEY>`): verify against Expected Behaviour lines in `brief.md`, run the regression suite (the developer runs the check commands), and verify UI using `verify-ui` → `qa-report.md`. Defects → Step 6 loop → re-test. Never report green without QA's run.
 
 ## Step 8 · Report, then wait
 
@@ -119,7 +119,7 @@ Output style: short; tables and bullets. Full text only for the report and anyth
 |---|---|
 | "Herdr is offline or failing, so Lead will just write the code and skip dispatching workers" | Forbidden (Silent Role Substitution). If `hc` fails, stop and tell the user to start Herdr; do not silently absorb worker roles. |
 | "The user gave me the Jira ticket, so I can start coding without confirming the plan" | Forbidden. Analysis and plan must be shared before bulk implementation begins. |
-| "Tests take too long or were run in an earlier step, so I will mark checks passed" | Forbidden. Run the project check commands and ticket tests; record real output. |
+| "Tests take too long or were run in an earlier step, so I will mark checks passed" | Forbidden. The developer runs the project check commands and ticket tests; record real output. |
 | "I'll push the branch and comment on Jira before the user reviews the report" | Enforced by permissions (T-07); a refusal means stop, not work around. Push, PR, and Jira transitions require explicit user confirmation in Step 8. |
 
 ## Red Flags

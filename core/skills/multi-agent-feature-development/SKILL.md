@@ -43,9 +43,13 @@ Write in `docs/task-plans/<task>/`:
 
 For big tasks, run the code trace and the design walk as two parallel analysis workers, each writing a handoff.
 
+**Ask blocking questions at once**, as direct questions (`NEEDS_USER:`), when they arise. Never leave them as BLOCKED rows in a status list.
+
 **Ambiguity or missing capability** → Tech Lead sends `NEEDS_USER:` to its parent (forwarded to the PM) → PM delegates discovery to the ephemeral `interviewer` sidecar (`hc run --bg --name interview-<task> --label task=<task> --label role=interviewer interviewer "... Send your summary to PM terminal $HC_TERMINAL_ID."`) or asks ONE targeted question if minor. Do not assume.
 
 For large tasks the PM also runs the ephemeral `ba` / `architect` discovery relay (see `pm` §3): it runs the relay *before* the RFC, spawns them, verifies each artifact that specialist owns (BA: `requirements.md`; architect: `architecture.md` + the Proposed ADR), tears them down, and puts the findings both into the RFC for the Go gate and into the Tech Lead's brief as input to this step.
+
+**Baseline:** before the first change, a `developer` runs the full check commands once and records the failures in `baseline-checks.md`. Later runs are judged against it.
 
 ## Step 2 · Plan as tickets & execution phases
 
@@ -86,6 +90,8 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
   2. Phase Completion / Milestone review (if explicitly requested by user).
   3. Final Convergence & Ship Gate (Step 5 & 6).
 
+**Size the team to the ticket:** small related tickets (same module, a few files each) share one reviewer and one QA pass after the last of them.
+
 ### Per-Ticket Loop:
 1. **Build:** first re-read `docs/task-plans/<task>/clarifications.md` and fold new `USER_STEERING` items into the brief. Write `brief-T-xx.md` (the 7 items per `herdr-protocol` §2), spawn `developer` (`incremental-implementation`) with task-scoped name:
    `hc run --bg --name dev-<task>-Txx --label task=<task> --label role=developer developer "..."`
@@ -96,10 +102,10 @@ Follow the Hard-Stops list in `pm` §1 Step 3:
 3. **QA:** spawn `qa` (`verify-ui`):
    `hc run --bg --name qa-<task>-Txx --label task=<task> --label role=qa qa "..."`
    with PASS/FAIL against criteria and screenshots. Defects → developer → review → QA again.
-4. **Close:** mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push. Then run the Worker Teardown (`herdr-protocol` §4).
+4. **Close:** a required test that is NOT RUN means the ticket is not `DONE`; run it or ask the user to waive it. Then mark `DONE`, append run-log entry with **Notes for next agent** (mandatory), commit locally. Don't push. Then run the Worker Teardown (`herdr-protocol` §4).
 5. **Blocked mid-flight:** worker writes `blocked-T-xx.md`, Tech Lead marks `BLOCKED (<why>)`, sends `NEEDS_USER:` to its parent (forwarded to the PM), PM asks user. Never adjust scope silently.
 
-**Waiting for workers:** use `agentkit watch <worker>` or `hc read`, NEVER `hc wait` (blocked by permissions). Never end your turn while a worker you dispatched is running. When it finishes, verify its handoff and diff and proceed to the next step in the same turn.
+**Waiting for workers:** never poll (no `agentkit watch`, `hc read`/`hc get` loops or sleep loops) and NEVER `hc wait`: a busy Lead cannot receive messages. Dispatch, then end your turn; the worker's `hc send` report wakes you. Take one `hc read` when a report arrives or someone asks for status, then verify its handoff and diff.
 
 ### Lead Context Rotation at Boundaries:
 To prevent context degradation (follow `context-engineering`), checkpoint at phase boundaries or every 3–4 completed tickets using `herdr-protocol` §8: tick PROGRESS.md, flush the run log, commit, send `ROTATE: <reason>` to your parent, end your turn. The supervisor runs `agentkit check-quality <task>` and rotates you only when it passes and you and your workers are idle; never run `agentkit rotate` yourself.
@@ -108,7 +114,7 @@ The cold Lead resumes cleanly from `PROGRESS.md` via the Stateless Resume Handsh
 ## Step 5 · Convergence (gate before any push)
 
 1. Audit every repo/app against the plan: zero pending tickets, migrations applied (`migration-numbering`), routes + validations + permissions done, every UI state done.
-2. Run full check commands in every app.
+2. Dispatch a `developer` to run the full check commands in every app.
 3. Spawn `qa` for end-to-end (`verify-ui`): real backend, persist data, zero console/network errors. Output: `e2e-verification.md` + screenshots.
 4. Final validation: all worker handoffs verified; citations backed by evidence.
 5. **3-pillar stewardship** (Tech Lead owns 1–2, Tech Lead / PM own 3):
@@ -158,5 +164,5 @@ Before proceeding through phases or declaring completion, confirm:
 
 - [ ] Step 3 "go" gate was explicitly approved by the user before any code was written
 - [ ] Workers were dispatched via Herdr CLI with active supervision; no silent in-session substitution occurred on `hc` failures
-- [ ] Every ticket's check commands were executed and passed before marking `DONE`
+- [ ] Every ticket's check commands were run by its developer and passed before marking `DONE`
 - [ ] Git commits were made locally; no push or PR was initiated without Step 6 explicit user sign-off

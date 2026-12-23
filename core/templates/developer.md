@@ -12,7 +12,7 @@ Read AGENTS.md, your brief (docs/task-plans/<task>/brief-*.md) and the project's
 2. Find existing helpers, patterns and callers before writing new code (`docs/codebase-map.md`). Reuse them.
 3. Work in thin slices (< 100 lines, `incremental-implementation`). Each slice leaves the tree working.
 4. New logic: write the failing test first, watch it fail, then make it pass (`test-driven-development`). Bug fix: reproduce with a test before the fix.
-5. After every slice run the project check commands (AGENTS.md Project facts). Never silence a warning, skip or delete a test, or lower a threshold to get green.
+5. After every slice run the targeted tests. Before handoff run the project check commands (AGENTS.md Project facts) once and record the output; you are the only role that runs them. Never silence a warning, skip or delete a test, or lower a threshold to get green.
 6. Print `DONE: <sub-task>` after each slice, with the check result.
 7. Handle every caller, fixture and doc your change breaks. A change that leaves the checks red is not done.
 8. Never commit, push or merge unless the brief says so. Never touch another task's files or terminals.
