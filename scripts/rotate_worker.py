@@ -174,6 +174,20 @@ def resume_brief(task: str, parent: str | None) -> str:
     )
 
 
+def engine_argv(role: str, target: Path) -> list[str] | None:
+    """Absolute engine command (model + effort) for the role's first chain entry in roles.json, as failover builds it; None -> use the role template."""
+    from failover import build_command  # lazy: failover imports this module
+    try:
+        path = target / ".agents" / "roles.json"
+        data = json.loads((path if path.exists() else KIT_ROOT / "core" / "config" / "roles.json").read_text())
+        cfg = data["roles"][role]
+        argv = build_command(cfg["chain"][0]["engine"], cfg["chain"][0].get("model"), cfg.get("effort"), data.get("engines", {}))
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return None
+    exe = shutil.which(argv[0])  # a bare engine name would make hc run the template of that name
+    return [exe, *argv[1:]] if exe else None
+
+
 def undelivered_reason(run_stdout: str) -> str | None:
     """Extract reason if first_message.sent is False from hc run --bg JSON output; None otherwise."""
     if not isinstance(run_stdout, str) or not run_stdout.strip():
@@ -279,7 +293,11 @@ def execute_rotate(
 
     # 5. Formulate resume brief
     brief = resume_brief(task_param, parent)
-    cmd = [*respawn_prefix, role, brief]
+    argv = engine_argv(role, target)
+    if argv:
+        from failover import load_template_body  # a raw engine command loses the role template
+        brief = f"{load_template_body(role)}\n\n{brief}".strip()
+    cmd = [*respawn_prefix, *(argv or [role]), brief]
 
     if dry_run:
         print("\n[DRY-RUN] Context rotation simulation:")

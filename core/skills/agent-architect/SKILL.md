@@ -15,9 +15,9 @@ Ask all of these in a single message before touching files:
 2. **Engines & models:** Probe `which claude agy codex`. Present the detected engines and propose the role assignments / presets:
    - Presets available:
      - `All Claude`: Anthropic stack (`opus` / `sonnet` / `haiku`), with AGY + Codex fallbacks
-     - `All AGY`: Google stack (`gemini-3.8-flash`), with Claude + Codex fallbacks
+     - `All AGY`: Google stack (`gemini-4-hydrogen`), with Claude + Codex fallbacks
      - `All Codex`: OpenAI stack (`gpt-5.6-terra` / `gpt-6-luna`), with Claude + AGY fallbacks
-     - `Balanced 3-Way Mix`: Claude (`opus`/`sonnet`) Lead/Dev, Codex (`gpt-5.6-terra`) Reviewer, AGY (`gemini-3.8-flash`) QA/Git-Sync
+     - `Balanced 3-Way Mix`: Claude (`opus`/`sonnet`) Lead/Dev, Codex (`gpt-5.6-terra`) Reviewer, AGY (`gemini-4-hydrogen`) QA/Git-Sync
      - `Two-Engine Mix`: Pair Claude+AGY, AGY+Codex, or Claude+Codex
      - `Custom`: fine-tune engines and models role-by-role
    Ask: *"Accept balanced role assignments, or choose an engine profile (All AGY, All Claude, All Codex, Two-Engine Mix, or Custom)?"* (saved into `.agents/roles.json`).
@@ -31,7 +31,7 @@ python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> [--skip jira,fig
 python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --update              # refresh kit skills + templates
 python3 "$AGENT_WORKSPACE_KIT/scripts/bootstrap.py" <workspace> --configure           # interactive profile menu (All AGY, Claude, Codex, mix)
 agentkit configure                                                                    # quick terminal configuration
-agentkit --preset all-agy                                                             # switch all roles to AGY (gemini-3.8-flash)
+agentkit --preset all-agy                                                             # switch all roles to AGY (gemini-4-hydrogen)
 agentkit --preset all-claude                                                          # switch all roles to Claude
 agentkit --preset all-codex                                                           # switch all roles to Codex (gpt-5.6-terra/gpt-6-luna)
 agentkit --preset claude-agy                                                          # mix of Claude + AGY

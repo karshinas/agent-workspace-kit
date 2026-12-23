@@ -10,13 +10,24 @@
       "bin": "agy",
       "base_flags": ["--dangerously-skip-permissions"],
       "model_flag": "--model",
-      "effort_flag": "--effort"
+      "effort_flag": "--effort",
+      "prompt_flag": "-i"
     },
     "codex": {
       "bin": "codex",
       "base_flags": ["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"],
       "model_flag": "-m",
       "effort_flag": "-c model_reasoning_effort={effort}"
+    },
+    "opencode": {
+      "bin": "opencode",
+      "base_flags": ["--auto"],
+      "model_flag": "--model",
+      "prompt_flag": "--prompt",
+      "opt_in": true,
+      "env": {
+        "OPENCODE_PERMISSION": "{\"external_directory\":\"allow\",\"bash\":{\"*\":\"allow\",\"git push*\":\"deny\",\"git reset --hard*\":\"deny\",\"git clean*\":\"deny\",\"git branch -D*\":\"deny\"}}"
+      }
     }
   },
   "roles": {
@@ -24,7 +35,7 @@
       "effort": "high",
       "chain": [
         { "engine": "claude", "model": "sonnet" },
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "codex", "model": "gpt-5.6-terra" }
       ]
     },
@@ -32,7 +43,7 @@
       "effort": "low",
       "chain": [
         { "engine": "claude", "model": "haiku" },
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
@@ -41,7 +52,7 @@
       "chain": [
         { "engine": "claude", "model": "opus" },
         { "engine": "codex", "model": "gpt-5.6-terra" },
-        { "engine": "agy", "model": "gemini-3.8-flash" }
+        { "engine": "agy", "model": "gemini-4-hydrogen" }
       ]
     },
     "developer": {
@@ -49,13 +60,13 @@
       "chain": [
         { "engine": "claude", "model": "sonnet" },
         { "engine": "codex", "model": "gpt-5.6-terra" },
-        { "engine": "agy", "model": "gemini-3.8-flash" }
+        { "engine": "agy", "model": "gemini-4-hydrogen" }
       ]
     },
     "git-sync": {
       "effort": "low",
       "chain": [
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "claude", "model": "haiku" },
         { "engine": "codex", "model": "gpt-6-luna" }
       ]
@@ -65,13 +76,13 @@
       "chain": [
         { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "claude", "model": "opus" },
-        { "engine": "agy", "model": "gemini-3.8-flash" }
+        { "engine": "agy", "model": "gemini-4-hydrogen" }
       ]
     },
     "qa": {
       "effort": "medium",
       "chain": [
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "codex", "model": "gpt-5.6-terra" },
         { "engine": "claude", "model": "sonnet" }
       ]
@@ -80,7 +91,7 @@
       "effort": "medium",
       "chain": [
         { "engine": "claude", "model": "haiku" },
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
@@ -88,7 +99,7 @@
       "effort": "low",
       "chain": [
         { "engine": "claude", "model": "haiku" },
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "codex", "model": "gpt-6-luna" }
       ]
     },
@@ -96,7 +107,7 @@
       "effort": "high",
       "chain": [
         { "engine": "claude", "model": "sonnet" },
-        { "engine": "agy", "model": "gemini-3.8-flash" },
+        { "engine": "agy", "model": "gemini-4-hydrogen" },
         { "engine": "codex", "model": "gpt-5.6-terra" }
       ]
     },
@@ -105,7 +116,7 @@
       "chain": [
         { "engine": "claude", "model": "opus" },
         { "engine": "codex", "model": "gpt-5.6-terra" },
-        { "engine": "agy", "model": "gemini-3.8-flash" }
+        { "engine": "agy", "model": "gemini-4-hydrogen" }
       ]
     }
   }

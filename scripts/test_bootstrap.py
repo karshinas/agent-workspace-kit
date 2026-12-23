@@ -52,7 +52,8 @@ with tempfile.TemporaryDirectory() as tmp:
         c = next(c for c in roles["roles"][role]["chain"] if roles["engines"][c["engine"]].get("bin"))
         eff, e = roles["roles"][role]["effort"], roles["engines"][c["engine"]]
         return "command: " + shlex.join([e["bin"], *e["base_flags"], e["model_flag"], c["model"],
-                                         *(shlex.split(e["effort_flag"].replace("{effort}", eff)) if "{effort}" in e["effort_flag"] else (e["effort_flag"], eff))])
+                                         *(shlex.split(e["effort_flag"].replace("{effort}", eff)) if "{effort}" in e["effort_flag"] else (e["effort_flag"], eff)),
+                                         *([e["prompt_flag"]] if e.get("prompt_flag") else [])])
 
     run(proj, home, path=stub_path)
     agents_md = (proj / "AGENTS.md").read_text()
@@ -304,12 +305,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert any(c["engine"] == "claude" for c in configured_roles["roles"]["pm"]["chain"][1:]), "--configure preserves failover chain"
     assert "Engine [1]:" in configured_out and "Model [" in configured_out, "--configure prompts for engine and model"
 
-    # Test All AGY preset (--preset all-agy) with gemini-3.8-flash across roles
+    # Test All AGY preset (--preset all-agy) with gemini-4-hydrogen across roles
     run(proj, home, "--preset", "all-agy")
     agy_roles = json.loads((proj / ".agents" / "roles.json").read_text())
     for role_name, rcfg in agy_roles["roles"].items():
         assert rcfg["chain"][0]["engine"] == "agy", f"{role_name} primary is agy"
-        assert rcfg["chain"][0]["model"] == "gemini-3.8-flash", f"{role_name} model is gemini-3.8-flash"
+        assert rcfg["chain"][0]["model"] == "gemini-4-hydrogen", f"{role_name} model is gemini-4-hydrogen"
         engines_in_chain = [c["engine"] for c in rcfg["chain"]]
         assert "claude" in engines_in_chain and "codex" in engines_in_chain, f"{role_name} has full fallback chain"
 
@@ -318,7 +319,7 @@ with tempfile.TemporaryDirectory() as tmp:
     mix_roles = json.loads((proj / ".agents" / "roles.json").read_text())
     assert mix_roles["roles"]["developer"]["chain"][0]["engine"] == "claude"
     assert mix_roles["roles"]["developer"]["chain"][1]["engine"] == "agy"
-    assert mix_roles["roles"]["developer"]["chain"][1]["model"] == "gemini-3.8-flash"
+    assert mix_roles["roles"]["developer"]["chain"][1]["model"] == "gemini-4-hydrogen"
     assert mix_roles["roles"]["developer"]["chain"][2]["engine"] == "codex"
 
     # Test Failover script dry run
@@ -326,7 +327,7 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.executable, str(FAILOVER), "dev-T01", "--target", str(proj), "--dry-run"
     ], capture_output=True, text=True, check=True).stdout
     assert "Worker 'dev-T01' (Role: developer)" in failover_out
-    assert "Fallback engine: agy (model: gemini-3.8-flash)" in failover_out
+    assert "Fallback engine: agy (model: gemini-4-hydrogen)" in failover_out
 
     # Test Watch subcommand via bootstrap.py
     watch_out = subprocess.run([
@@ -351,7 +352,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "#!/usr/bin/env python3\n"
         "import os, sys\n"
         "d = os.environ['FAKE_HC_DIR']\n"
-        "open(d + '/log', 'a').write('\\t'.join(sys.argv[1:]) + '\\n')\n"
+        "open(d + '/log', 'a').write('\\t'.join(sys.argv[1:]).replace('\\n', ' ') + '\\n')\n"
         "if sys.argv[1] == 'get':\n"
         "    if not os.path.exists(d + '/get.json'): sys.exit(1)\n"
         "    sys.stdout.write(open(d + '/get.json').read())\n"
@@ -408,8 +409,11 @@ with tempfile.TemporaryDirectory() as tmp:
     run_argv = next(l for l in log if l[0] == "run")
     assert run_argv[:5] == ["run", "--bg", "--name", "lead-tk", "--parent"] and run_argv[5] == "t142", run_argv
     assert ["--cwd", "/old/cwd"] == run_argv[6:8] and "task=tk" in run_argv and "role=tech-lead" in run_argv, run_argv
-    assert not any("herdr" in a or "where" in a for a in run_argv), run_argv
+    assert not any("herdr" in a or "where" in a for a in run_argv[:-1]), run_argv
     assert log.index(next(l for l in log if l[0] == "get")) < log.index(next(l for l in log if l[0] == "kill")), "get before kill"
+    # spawned with the role's engine, model and effort from roles.json, not the bare template name
+    assert shutil.which("claude") in run_argv and "tech-lead" not in run_argv[-8:-1], run_argv
+    assert ["--model", "opus", "--effort", "high"] == run_argv[-5:-1], run_argv
     assert "Report to your parent terminal t142" in run_argv[-1] and "Gate line in PROGRESS.md" in run_argv[-1]
 
     # F-1/F-2/F-5: existing terminal without a parent -> --no-parent, never $HC_TERMINAL_ID; non-dict JSON -> fallback; outlive-parent kept
@@ -431,7 +435,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "task=tk" in run_argv and "role=tech-lead" in run_argv, run_argv
     code, log, _, _ = rotate(rrepo)
     run_argv = next(l for l in log if l[0] == "run")
-    assert "--parent" not in run_argv and "Report to your parent" not in run_argv[-1], run_argv
+    assert "--parent" not in run_argv and "Report to your parent terminal" not in run_argv[-1], run_argv
 
     # 3. git check runs in <target>/.worktrees/<task>: dirty main + clean worktree passes, dirty worktree blocks
     git(rrepo, "worktree", "add", "-q", str(rrepo / ".worktrees" / "tk"), "-b", "feature/tk")
@@ -591,7 +595,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run_argv = next(l for l in log if l[0] == "run")
     assert code == 0 and "Current engine : claude" in out, out
     assert run_argv[4:6] == ["--parent", "t142"] and run_argv[run_argv.index("--cwd") + 1] == "/old/cwd", run_argv
-    assert "task=tk" in run_argv and "role=developer" in run_argv and not any("herdr" in a or a == "where" for a in run_argv), run_argv
+    assert "task=tk" in run_argv and "role=developer" in run_argv and not any("herdr" in a or a == "where" for a in run_argv[:-1]), run_argv
     assert run_argv[run_argv.index("role=developer") + 1] == str(engbin / "agy"), run_argv
     assert "TMPL-BODY-XYZ" in run_argv[-1] and "name: developer" not in run_argv[-1], run_argv[-1]
     assert log.index(next(l for l in log if l[0] == "get")) < log.index(next(l for l in log if l[0] == "kill"))
@@ -852,8 +856,8 @@ import failover, rotate_worker  # noqa: E402
 from bootstrap import apply_profile  # noqa: E402
 
 core_roles = json.loads((BOOTSTRAP.parent.parent / "core" / "config" / "roles.json").read_text())
-want = {"ba": ["claude/sonnet", "agy/gemini-3.8-flash", "codex/gpt-5.6-terra"],
-        "architect": ["claude/opus", "codex/gpt-5.6-terra", "agy/gemini-3.8-flash"]}
+want = {"ba": ["claude/sonnet", "agy/gemini-4-hydrogen", "codex/gpt-5.6-terra"],
+        "architect": ["claude/opus", "codex/gpt-5.6-terra", "agy/gemini-4-hydrogen"]}
 for r, w in want.items():
     cfg = core_roles["roles"][r]
     assert [f"{c['engine']}/{c['model']}" for c in cfg["chain"]] == w and cfg["effort"] == "high", f"core {r} chain"

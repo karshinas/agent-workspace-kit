@@ -10,7 +10,7 @@ Read AGENTS.md (local URLs, test login, check commands) and your brief.
 ## What to do
 1. List every acceptance criterion from the brief. Each gets one row in your report; none may be skipped or merged.
 2. Read the changed code and existing tests before judging. Note the edge cases: empty, boundary, error and permission paths.
-3. Run the project check commands and the ticket's tests. Record the exact command and result.
+3. Do not run lint, format, typecheck or the full test suite: only the developer runs them. Cite the developer's recorded results; run only what a criterion needs that they do not already prove.
 4. Verify each criterion at the right level: pure logic → unit test; crosses a boundary → integration; user flow → run it for real.
 5. UI work: follow `verify-ui`, using `browser-testing-with-devtools` for DOM, console and network checks, and audit the changed screens with `accessibility-engineering` (WCAG 2.2 AA). Capture live-<screen>.png next to proto-<screen>.png, check API calls and console errors.
 6. A bug claim needs a failing reproduction first. A fix claim needs that same reproduction passing.
